@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.sadeem.bar" path="/org/sadeem/bar/">
+    <key name="layout-mode" type="s">
+      <choices>
+        <choice value="islands"/>
+        <choice value="panel"/>
+        <choice value="dock"/>
+      </choices>
+      <default>'islands'</default>
+      <summary>Bar layout mode</summary>
+      <description>Selects between split floating Islands, a full-width unified Panel, or a standalone App Dock.</description>
+    </key>
+
+    <key name="position" type="s">
+      <choices>
+        <choice value="bottom"/>
+        <choice value="top"/>
+      </choices>
+      <default>'bottom'</default>
+      <summary>Screen edge position</summary>
+      <description>Places the bar along the bottom or top edge of the primary monitor.</description>
+    </key>
+
+    <key name="floating" type="b">
+      <default>true</default>
+      <summary>Floating bar style</summary>
+      <description>Detaches the bar or islands from the screen edge by floating-margin pixels.</description>
+    </key>
+
+    <key name="floating-margin" type="i">
+      <default>8</default>
+      <range min="0" max="24"/>
+      <summary>Floating margin in pixels</summary>
+      <description>Gap between the floating bar and the screen edge (0..24 px).</description>
+    </key>
+
+    <key name="corner-radius-preset" type="s">
+      <choices>
+        <choice value="sharp"/>
+        <choice value="gnome"/>
+        <choice value="pill"/>
+        <choice value="custom"/>
+      </choices>
+      <default>'pill'</default>
+      <summary>Corner radius preset</summary>
+      <description>Controls border rounding: sharp (0px), gnome (12px), pill (999px/24px), or custom.</description>
+    </key>
+
+    <key name="corner-radius-custom" type="i">
+      <default>14</default>
+      <range min="0" max="32"/>
+      <summary>Custom corner radius in pixels</summary>
+      <description>Pixel radius used when corner-radius-preset is set to custom (0..32 px).</description>
+    </key>
+
+    <key name="icon-size" type="i">
+      <default>36</default>
+      <range min="24" max="56"/>
+      <summary>Application icon size in pixels</summary>
+      <description>Size of launcher and running app icons on the bar (24..56 px).</description>
+    </key>
+
+    <key name="opacity" type="d">
+      <default>0.88</default>
+      <range min="0.25" max="1.0"/>
+      <summary>Surface background opacity</summary>
+      <description>Alpha transparency for the adaptive bar surface (0.25..1.0).</description>
+    </key>
+
+    <key name="indicator-style" type="s">
+      <choices>
+        <choice value="dashes"/>
+        <choice value="dot"/>
+        <choice value="line"/>
+      </choices>
+      <default>'dashes'</default>
+      <summary>Running window indicator style</summary>
+      <description>Visual indicator style for running application windows: dashes, dot, or line.</description>
+    </key>
+
+    <key name="show-apps-button" type="b">
+      <default>true</default>
+      <summary>Show Applications launcher button</summary>
+      <description>Displays the Show Applications button on the bar.</description>
+    </key>
+
+    <key name="show-trash" type="b">
+      <default>true</default>
+      <summary>Show Trash shortcut</summary>
+      <description>Displays the Trash icon in the utility section of the bar.</description>
+    </key>
+
+    <key name="show-desktop" type="b">
+      <default>false</default>
+      <summary>Show Desktop button</summary>
+      <description>Displays a Show Desktop toggle button in the utility section of the bar.</description>
+    </key>
+
+    <!-- Reserved keys for Phases 2 & 3 -->
+    <key name="visibility-mode" type="s">
+      <choices>
+        <choice value="always"/>
+        <choice value="autohide"/>
+        <choice value="dodge-maximized"/>
+        <choice value="dodge-active"/>
+      </choices>
+      <default>'always'</default>
+      <summary>Intellihide visibility mode</summary>
+      <description>Reserved for Phase 2 visibility behavior (always, autohide, dodge-maximized, dodge-active).</description>
+    </key>
+
+    <key name="click-action" type="s">
+      <choices>
+        <choice value="cycle-or-minimize"/>
+        <choice value="cycle"/>
+        <choice value="minimize"/>
+        <choice value="overview"/>
+        <choice value="previews"/>
+      </choices>
+      <default>'cycle-or-minimize'</default>
+      <summary>Primary click action on running app icons</summary>
+      <description>Reserved for Phase 2/3 left-click behavior on running app icons.</description>
+    </key>
+
+    <key name="middle-click-action" type="s">
+      <choices>
+        <choice value="new-window"/>
+        <choice value="close"/>
+        <choice value="none"/>
+      </choices>
+      <default>'new-window'</default>
+      <summary>Middle-click action on app icons</summary>
+      <description>Reserved for Phase 2/3 middle-click behavior on app icons.</description>
+    </key>
+
+    <key name="scroll-action" type="s">
+      <choices>
+        <choice value="cycle-windows"/>
+        <choice value="switch-workspace"/>
+        <choice value="none"/>
+      </choices>
+      <default>'cycle-windows'</default>
+      <summary>Scroll action over bar or app icons</summary>
+      <description>Reserved for Phase 2/3 scroll-wheel action.</description>
+    </key>
+
+    <key name="dynamic-opacity" type="b">
+      <default>true</default>
+      <summary>Dynamic opacity near maximized windows</summary>
+      <description>Reserved for Phase 2 dynamic background opacity adjustment.</description>
+    </key>
+
+    <key name="window-previews" type="b">
+      <default>true</default>
+      <summary>Hover window previews</summary>
+      <description>Displays live window preview cards when hovering application icons.</description>
+    </key>
+
+    <key name="isolate-workspaces" type="b">
+      <default>false</default>
+      <summary>Isolate app windows per workspace</summary>
+      <description>Only shows open windows from the active workspace.</description>
+    </key>
+
+    <key name="multi-monitor-mode" type="s">
+      <choices>
+        <choice value="primary"/>
+        <choice value="all"/>
+      </choices>
+      <default>'primary'</default>
+      <summary>Multi-monitor bar visibility</summary>
+      <description>Shows the bar only on the primary monitor or on all connected monitors.</description>
+    </key>
+
+    <key name="isolate-monitors" type="b">
+      <default>false</default>
+      <summary>Isolate app windows per monitor</summary>
+      <description>Only shows open windows belonging to each monitor's own bar.</description>
+    </key>
+  </schema>
+</schemalist>
