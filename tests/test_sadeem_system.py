@@ -373,5 +373,107 @@ class TestSadeemSystemHelpers(unittest.TestCase):
             self.assertIn("Version 3, 29 June 2007", fp.read())
 
 
+
+
+class TestNetworkRetry(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        bin_file = os.path.join(REPO_ROOT, "usr/bin/sadeem-system")
+        loader = importlib.machinery.SourceFileLoader("sadeem_system_retry_mod", bin_file)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        cls.mod = mod
+
+    def test_transient_network_error_classification(self):
+        fn = self.mod.is_transient_network_error
+        for sample in (
+            'error: Importing: failed to invoke method GetBlob: Get "https://ghcr.io/token": dial tcp 140.82.121.34:443: i/o timeout',
+            "Temporary failure in name resolution",
+            "TLS handshake timeout",
+            "unexpected EOF",
+            "connection reset by peer",
+            "503 Service Unavailable",
+        ):
+            self.assertTrue(fn(sample), f"Expected transient network error: {sample}")
+
+        for sample in (
+            "",
+            None,
+            "error: No space left on device",
+            "error: Checksum mismatch for object",
+            "error: Package foo conflicts with bar",
+            "Permission denied",
+        ):
+            self.assertFalse(fn(sample), f"Should NOT classify as transient network error: {sample!r}")
+
+    def test_network_retry_resumes_and_succeeds(self):
+        attempts = []
+        waits = []
+        responses = [
+            (1, 'error: Importing: failed to invoke method GetBlob: dial tcp 140.82.121.34:443: i/o timeout'),
+            (1, "error: connection reset by peer"),
+            (0, "Staging deployment... done"),
+        ]
+
+        def fake_run(attempt):
+            attempts.append(attempt)
+            return responses[attempt]
+
+        code, out = self.mod.run_command_with_network_retry(
+            run_fn=fake_run,
+            is_cancelled_fn=lambda: False,
+            on_retry_wait=lambda a, m, d: waits.append((a, m, d)),
+            wait_fn=lambda _d: True,
+            backoff_schedule=(1.0, 2.0, 3.0),
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Staging deployment", out)
+        self.assertEqual(attempts, [0, 1, 2])
+        self.assertEqual(waits, [(1, 3, 1.0), (2, 3, 2.0)])
+
+    def test_network_retry_skips_non_network_error(self):
+        attempts = []
+        code, out = self.mod.run_command_with_network_retry(
+            run_fn=lambda a: (attempts.append(a) or 1, "error: No space left on device"),
+            is_cancelled_fn=lambda: False,
+            wait_fn=lambda _d: self.fail("Should not wait for non-network errors"),
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(attempts, [0])
+
+    def test_network_retry_stops_immediately_on_cancel(self):
+        import threading as _th
+        cancel_ev = _th.Event()
+        attempts = []
+
+        def fake_wait(_delay):
+            cancel_ev.set()
+            return self.mod.wait_for_network_recovery(
+                cancel_check=cancel_ev.is_set,
+                probe_fn=lambda: False,
+                backoff_sec=30.0,
+                max_wait_sec=300.0,
+                cancel_event=cancel_ev,
+            )
+
+        t0 = time.monotonic()
+        code, _ = self.mod.run_command_with_network_retry(
+            run_fn=lambda a: (attempts.append(a) or 1, "dial tcp: i/o timeout"),
+            is_cancelled_fn=cancel_ev.is_set,
+            wait_fn=fake_wait,
+        )
+        elapsed = time.monotonic() - t0
+        self.assertEqual(code, 1)
+        self.assertEqual(attempts, [0])
+        self.assertLess(elapsed, 1.0)
+
+    def test_network_retry_translation_parity(self):
+        for lang, table in self.mod.TRANSLATIONS.items():
+            self.assertIn("status_upd_network_retry", table, f"Missing key in {lang}")
+            self.assertIn("{attempt}", table["status_upd_network_retry"])
+            self.assertIn("{max_attempts}", table["status_upd_network_retry"])
+
+
 if __name__ == "__main__":
     unittest.main()

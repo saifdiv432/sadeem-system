@@ -23,6 +23,7 @@ import threading
 import re
 import json
 import urllib.request
+import socket
 from datetime import datetime
 
 import gi
@@ -100,6 +101,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Cache conflict detected, automatically cleaning and retrying...",
         "status_pending_reboot": "A system update has been downloaded and is ready to apply upon reboot.",
         "status_update_cancelled": "Update was cancelled.",
+        "status_upd_network_retry": "Connection interrupted — waiting for network to resume automatically (attempt {attempt}/{max_attempts})...",
         "status_cleaning_cache": "Cleaning update cache...",
         "policy_group_title": "Update & Notification Policy",
         "policy_group_desc": "Choose how background update checks, downloads, and notifications behave",
@@ -496,6 +498,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "تم اكتشاف تعارض في ذاكرة التحديثات المؤقتة، جاري التنظيف وإعادة المحاولة تلقائياً...",
         "status_pending_reboot": "تم تنزيل تحديث للنظام وجاهز للتفعيل بعد إعادة التشغيل.",
         "status_update_cancelled": "تم إلغاء التحديث.",
+        "status_upd_network_retry": "انقطع الاتصال — بانتظار عودة الشبكة للاستئناف التلقائي (المحاولة {attempt}/{max_attempts})...",
         "status_cleaning_cache": "جاري تنظيف ذاكرة التحديثات المؤقتة...",
         "policy_group_title": "سياسة التحديثات والإشعارات",
         "policy_group_desc": "حدد سلوك فحص التحديثات في الخلفية وتنزيلها وإرسال الإشعارات",
@@ -955,6 +958,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Conflit de cache détecté, nettoyage et nouvelle tentative automatiques...",
         "status_pending_reboot": "Une mise à jour du système a été téléchargée et est prête à être appliquée au redémarrage.",
         "status_update_cancelled": "La mise à jour a été annulée.",
+        "status_upd_network_retry": "Connexion interrompue — en attente du réseau pour reprendre automatiquement (tentative {attempt}/{max_attempts})...",
         "status_cleaning_cache": "Nettoyage du cache des mises à jour...",
         "policy_group_title": "Politique de mise à jour et notifications",
         "policy_group_desc": "Choisissez le comportement des vérifications en arrière-plan, téléchargements et notifications",
@@ -1351,6 +1355,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Conflicto de caché detectado, limpiando y reintentando automáticamente...",
         "status_pending_reboot": "Se ha descargado una actualización del sistema y está lista para aplicarse al reiniciar.",
         "status_update_cancelled": "La actualización fue cancelada.",
+        "status_upd_network_retry": "Conexión interrumpida — esperando a que vuelva la red para reanudar automáticamente (intento {attempt}/{max_attempts})...",
         "status_cleaning_cache": "Limpiando la caché de actualizaciones...",
         "policy_group_title": "Política de actualizaciones y notificaciones",
         "policy_group_desc": "Elija cómo se comportan las comprobaciones en segundo plano, descargas y notificaciones",
@@ -1747,6 +1752,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Cache-Konflikt erkannt, automatisches Bereinigen und erneuter Versuch...",
         "status_pending_reboot": "Ein Systemupdate wurde heruntergeladen und wird nach dem Neustart angewendet.",
         "status_update_cancelled": "Aktualisierung wurde abgebrochen.",
+        "status_upd_network_retry": "Verbindung unterbrochen — warte auf Netzwerk zur automatischen Fortsetzung (Versuch {attempt}/{max_attempts})...",
         "status_cleaning_cache": "Update-Cache wird bereinigt...",
         "policy_group_title": "Update- und Benachrichtigungsrichtlinie",
         "policy_group_desc": "Legen Sie fest, wie Hintergrundprüfungen, Downloads und Benachrichtigungen erfolgen",
@@ -2143,6 +2149,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Önbellek çakışması tespit edildi, otomatik temizlenip yeniden deneniyor...",
         "status_pending_reboot": "Sistem güncellemesi indirildi ve yeniden başlatıldığında uygulanmaya hazır.",
         "status_update_cancelled": "Güncelleme iptal edildi.",
+        "status_upd_network_retry": "Bağlantı kesildi — otomatik devam için ağ bekleniyor (deneme {attempt}/{max_attempts})...",
         "status_cleaning_cache": "Güncelleme önbelleği temizleniyor...",
         "policy_group_title": "Güncelleme ve Bildirim İlkesi",
         "policy_group_desc": "Arka plan denetimleri, indirmeler ve bildirim davranışını seçin",
@@ -2539,6 +2546,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Обнаружен конфликт кэша, автоматическая очистка и повторная попытка...",
         "status_pending_reboot": "Обновление системы загружено и готово к применению после перезагрузки.",
         "status_update_cancelled": "Обновление отменено.",
+        "status_upd_network_retry": "Соединение прервано — ожидание сети для автоматического продолжения (попытка {attempt}/{max_attempts})...",
         "status_cleaning_cache": "Очистка кэша обновлений...",
         "policy_group_title": "Политика обновлений и уведомлений",
         "policy_group_desc": "Выберите режим проверки, загрузки и уведомлений в фоновом режиме",
@@ -2935,6 +2943,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Conflito de cache detetado, limpando e tentando novamente automaticamente...",
         "status_pending_reboot": "Uma atualização do sistema foi descarregada e está pronta a ser aplicada após reiniciar.",
         "status_update_cancelled": "A atualização foi cancelada.",
+        "status_upd_network_retry": "Conexão interrompida — aguardando a rede para retomar automaticamente (tentativa {attempt}/{max_attempts})...",
         "status_cleaning_cache": "A limpar a cache de atualizações...",
         "policy_group_title": "Política de Atualizações e Notificações",
         "policy_group_desc": "Escolha o comportamento das verificações em segundo plano, transferências e notificações",
@@ -3331,6 +3340,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "Rilevato conflitto nella cache, pulizia e nuovo tentativo automatici...",
         "status_pending_reboot": "Un aggiornamento di sistema è stato scaricato ed è pronto per essere applicato al riavvio.",
         "status_update_cancelled": "L'aggiornamento è stato annullato.",
+        "status_upd_network_retry": "Connessione interrotta — in attesa della rete per riprendere automaticamente (tentativo {attempt}/{max_attempts})...",
         "status_cleaning_cache": "Pulizia della cache degli aggiornamenti...",
         "policy_group_title": "Criteri di aggiornamento e notifiche",
         "policy_group_desc": "Scegli il comportamento per controlli in background, download e notifiche",
@@ -3727,6 +3737,7 @@ TRANSLATIONS = {
         "status_auto_heal_retry": "检测到缓存冲突，正在自动清理并重试...",
         "status_pending_reboot": "系统更新已下载，重启后即可应用。",
         "status_update_cancelled": "更新已取消。",
+        "status_upd_network_retry": "连接中断 — 正在等待网络恢复以自动继续（第 {attempt}/{max_attempts} 次尝试）...",
         "status_cleaning_cache": "正在清理更新缓存...",
         "policy_group_title": "更新与通知策略",
         "policy_group_desc": "选择后台检查、下载和通知的处理方式",
@@ -4970,6 +4981,136 @@ def run_background_update_check():
 
 
 _active_reboot_dialog = None
+
+
+
+TRANSIENT_NETWORK_ERROR_RE = re.compile(
+    r"(?:"
+    r"i/o timeout|"
+    r"getblob|"
+    r"connection reset|"
+    r"connection refused|"
+    r"connection timed out|"
+    r"operation timed out|"
+    r"timeout was reached|"
+    r"temporary failure in name resolution|"
+    r"could not resolve host|"
+    r"name or service not known|"
+    r"tls handshake timeout|"
+    r"unexpected eof|"
+    r"eof while reading|"
+    r"no route to host|"
+    r"network is unreachable|"
+    r"server misbehaving|"
+    r"502 bad gateway|"
+    r"503 service unavailable|"
+    r"504 gateway timeout"
+    r")",
+    re.IGNORECASE,
+)
+
+NETWORK_RETRY_BACKOFF_SECONDS = (5.0, 15.0, 30.0, 60.0, 60.0)
+
+
+def is_transient_network_error(output):
+    """Return True only when command output indicates a transient network failure."""
+    if not output or not isinstance(output, str):
+        return False
+    return bool(TRANSIENT_NETWORK_ERROR_RE.search(output))
+
+
+def is_network_reachable(host="ghcr.io", port=443, timeout=3.0):
+    """Check OS network availability plus a lightweight TCP probe to the target host."""
+    try:
+        monitor = Gio.NetworkMonitor.get_default()
+        if monitor is not None and not monitor.get_network_available():
+            return False
+    except Exception:
+        pass
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wait_for_network_recovery(
+    cancel_check,
+    probe_fn=None,
+    backoff_sec=5.0,
+    max_wait_sec=300.0,
+    poll_interval=2.0,
+    cancel_event=None,
+    sleep_fn=None,
+):
+    """Wait for backoff + network reachability while responding immediately to cancellation."""
+    if probe_fn is None:
+        probe_fn = is_network_reachable
+
+    def _sleep_interruptible(duration):
+        if duration <= 0:
+            return
+        if sleep_fn is not None:
+            sleep_fn(duration)
+            return
+        deadline = time.monotonic() + duration
+        while True:
+            if cancel_check():
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            step = min(0.25, remaining)
+            if cancel_event is not None:
+                if cancel_event.wait(step):
+                    return
+            else:
+                time.sleep(step)
+
+    _sleep_interruptible(backoff_sec)
+    if cancel_check():
+        return False
+
+    start = time.monotonic()
+    while not probe_fn():
+        if cancel_check():
+            return False
+        if (time.monotonic() - start) >= max_wait_sec:
+            return False
+        _sleep_interruptible(poll_interval)
+        if cancel_check():
+            return False
+    return not cancel_check()
+
+
+def run_command_with_network_retry(
+    run_fn,
+    is_cancelled_fn,
+    on_retry_wait=None,
+    wait_fn=None,
+    backoff_schedule=NETWORK_RETRY_BACKOFF_SECONDS,
+):
+    """Execute a command and automatically retry on transient network failures."""
+    attempt = 0
+    code, out = run_fn(attempt)
+    max_attempts = len(backoff_schedule)
+    while (
+        code != 0
+        and attempt < max_attempts
+        and not is_cancelled_fn()
+        and is_transient_network_error(out)
+    ):
+        attempt += 1
+        delay = backoff_schedule[attempt - 1]
+        if on_retry_wait is not None:
+            on_retry_wait(attempt, max_attempts, delay)
+        recovered = True
+        if wait_fn is not None:
+            recovered = bool(wait_fn(delay))
+        if is_cancelled_fn() or not recovered:
+            break
+        code, out = run_fn(attempt)
+    return code, out
 
 
 def prompt_reboot_confirmation(parent_window=None):
@@ -6248,6 +6389,9 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
             return
 
         self._update_cancelled = True
+        cancel_ev = getattr(self, "_update_cancel_event", None)
+        if cancel_ev is not None:
+            cancel_ev.set()
         self.btn_cancel_update.set_sensitive(False)
         self.upd_status_label.set_text(t("status_update_cancelled"))
         self.append_upd_log("")
@@ -7153,6 +7297,48 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=self.run_updates_thread, args=(run_sys, run_flatpak, run_box), daemon=True).start()
 
+    def run_upd_command_with_retry(self, cmd, desc, task_idx, total_tasks, probe_host="ghcr.io"):
+        cancel_ev = threading.Event()
+        self._update_cancel_event = cancel_ev
+        if getattr(self, "_update_cancelled", False):
+            cancel_ev.set()
+
+        def _is_cancelled():
+            return bool(getattr(self, "_update_cancelled", False) or cancel_ev.is_set())
+
+        def _run_attempt(attempt):
+            attempt_desc = desc if attempt == 0 else f"{desc} (retry {attempt}/{len(NETWORK_RETRY_BACKOFF_SECONDS)})"
+            return self.run_upd_command(cmd, attempt_desc, task_idx, total_tasks)
+
+        def _on_retry_wait(attempt, max_attempts, delay):
+            msg = t("status_upd_network_retry", attempt=attempt, max_attempts=max_attempts)
+            self.stop_all_upd_timers()
+            self.start_upd_pulse()
+            self._set_upd_status_text(msg)
+            self.append_upd_log("")
+            self.append_upd_log(f"=== {msg} ===")
+
+        def _wait(delay):
+            return wait_for_network_recovery(
+                cancel_check=_is_cancelled,
+                probe_fn=lambda: is_network_reachable(host=probe_host, port=443, timeout=3.0),
+                backoff_sec=delay,
+                max_wait_sec=300.0,
+                poll_interval=2.0,
+                cancel_event=cancel_ev,
+            )
+
+        try:
+            return run_command_with_network_retry(
+                run_fn=_run_attempt,
+                is_cancelled_fn=_is_cancelled,
+                on_retry_wait=_on_retry_wait,
+                wait_fn=_wait,
+            )
+        finally:
+            if getattr(self, "_update_cancel_event", None) is cancel_ev:
+                self._update_cancel_event = None
+
     def run_upd_command(self, cmd, desc, task_idx, total_tasks):
         self.append_upd_log(f"=== {desc} ===")
         self.append_upd_log(f"$ {' '.join(cmd)}")
@@ -7594,11 +7780,12 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
 
                 if task == "sys":
                     GLib.idle_add(lambda: self.upd_status_label.set_text(t("status_sys")))
-                    code, out = self.run_upd_command(
+                    code, out = self.run_upd_command_with_retry(
                         ["pkexec", "rpm-ostree", "upgrade"],
                         "rpm-ostree upgrade",
                         idx,
-                        total
+                        total,
+                        probe_host="ghcr.io",
                     )
                     if getattr(self, "_update_cancelled", False):
                         return
@@ -7655,11 +7842,12 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
                     if getattr(self, "_update_cancelled", False):
                         return
                     GLib.idle_add(lambda: self.upd_status_label.set_text(t("status_flatpak")))
-                    code, out = self.run_upd_command(
+                    code, out = self.run_upd_command_with_retry(
                         ["flatpak", "update", "-y", "--noninteractive"],
                         "flatpak update",
                         idx,
-                        total
+                        total,
+                        probe_host="dl.flathub.org",
                     )
                     if getattr(self, "_update_cancelled", False):
                         return
@@ -7685,11 +7873,12 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
                         self._set_upd_status_text(t("status_upd_complete"))
                         continue
                     GLib.idle_add(lambda: self.upd_status_label.set_text(t("status_box")))
-                    code, out = self.run_upd_command(
+                    code, out = self.run_upd_command_with_retry(
                         ["distrobox", "upgrade", "sadeem-box"],
                         "distrobox upgrade sadeem-box",
                         idx,
-                        total
+                        total,
+                        probe_host="1.1.1.1",
                     )
                     if getattr(self, "_update_cancelled", False):
                         return

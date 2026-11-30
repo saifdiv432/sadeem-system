@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:1.0.0}
+Version:        %{?pkg_version}%{!?pkg_version:1.0.1}
 Release:        1
 Summary:        Sadeem System — Unified Fedora Atomic Control Center (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
@@ -61,5 +61,8 @@ ln -sfn ../sadeem-updater-check.timer %{buildroot}%{_prefix}/lib/systemd/user/ti
 %{_prefix}/lib/systemd/user/timers.target.wants/sadeem-updater-check.timer
 
 %changelog
+* Mon Nov 30 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.1-1
+- Add transient network error detection and automatic retry with connectivity wait for rpm-ostree, Flatpak, and Distrobox updates
+
 * Sun Nov 29 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.0-1
 - Initial standalone RPM release (v1.0.0) split from Sadeem OS
