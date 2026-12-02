@@ -120,6 +120,7 @@ TRANSLATIONS = {
         "notif_important_body": "New updates totaling {size} MB are available. Click to view details and install.",
         "notif_reminder_title": "System Update Reminder",
         "notif_reminder_body": "14 days have passed since the last full update. {size} MB of updates are ready to install.",
+        "notif_open_updates": "Open Updates",
         "colors_presets_title": "Preset Colors",
         "colors_presets_desc": "Choose a color to apply immediately to the desktop and apps",
         "colors_custom_title": "Custom Color",
@@ -517,6 +518,7 @@ TRANSLATIONS = {
         "notif_important_body": "تتوفر تحديثات جديدة بحجم إجمالي {size} م.ب. انقر للاستعراض والتثبيت.",
         "notif_reminder_title": "تذكير بتحديث النظام",
         "notif_reminder_body": "مضى 14 يوماً منذ آخر تحديث كامل للنظام. تتوفر تحديثات بحجم {size} م.ب جاهزة للتثبيت.",
+        "notif_open_updates": "فتح التحديثات",
         "colors_presets_title": "الألوان الجاهزة",
         "colors_presets_desc": "اختر لوناً لتطبيقه فوراً على الواجهة والتطبيقات",
         "colors_custom_title": "لون مخصص",
@@ -977,6 +979,7 @@ TRANSLATIONS = {
         "notif_important_body": "De nouvelles mises à jour ({size} Mo) sont disponibles. Cliquez pour afficher et installer.",
         "notif_reminder_title": "Rappel de mise à jour système",
         "notif_reminder_body": "14 jours se sont écoulés depuis la dernière mise à jour complète. {size} Mo de mises à jour sont prêtes.",
+        "notif_open_updates": "Ouvrir les mises à jour",
         "colors_presets_title": "Couleurs prédéfinies",
         "colors_presets_desc": "Choisissez une couleur à appliquer immédiatement",
         "colors_custom_title": "Couleur personnalisée",
@@ -1374,6 +1377,7 @@ TRANSLATIONS = {
         "notif_important_body": "Hay nuevas actualizaciones disponibles por un total de {size} MB. Haga clic para ver e instalar.",
         "notif_reminder_title": "Recordatorio de actualización del sistema",
         "notif_reminder_body": "Han pasado 14 días desde la última actualización completa. Hay {size} MB listos para instalar.",
+        "notif_open_updates": "Abrir actualizaciones",
         "colors_presets_title": "Colores predefinidos",
         "colors_presets_desc": "Elige un color para aplicarlo de inmediato",
         "colors_custom_title": "Color personalizado",
@@ -1771,6 +1775,7 @@ TRANSLATIONS = {
         "notif_important_body": "Neue Updates mit einer Gesamtgröße von {size} MB sind verfügbar. Klicken zum Anzeigen und Installieren.",
         "notif_reminder_title": "Erinnerung an System-Update",
         "notif_reminder_body": "Seit dem letzten vollständigen Update sind 14 Tage vergangen. {size} MB Updates stehen bereit.",
+        "notif_open_updates": "Updates öffnen",
         "colors_presets_title": "Voreingestellte Farben",
         "colors_presets_desc": "Wählen Sie eine Farbe, um sie sofort anzuwenden",
         "colors_custom_title": "Benutzerdefinierte Farbe",
@@ -2168,6 +2173,7 @@ TRANSLATIONS = {
         "notif_important_body": "Toplam {size} MB boyutunda yeni güncellemeler mevcut. İncelemek ve yüklemek için tıklayın.",
         "notif_reminder_title": "Sistem Güncelleme Hatırlatıcısı",
         "notif_reminder_body": "Son tam güncellemeden bu yana 14 gün geçti. {size} MB güncelleme yüklemeye hazır.",
+        "notif_open_updates": "Güncellemeleri Aç",
         "colors_presets_title": "Hazır Renkler",
         "colors_presets_desc": "Masaüstüne ve uygulamalara hemen uygulamak için bir renk seçin",
         "colors_custom_title": "Özel Renk",
@@ -2565,6 +2571,7 @@ TRANSLATIONS = {
         "notif_important_body": "Доступны обновления общим размером {size} МБ. Нажмите для просмотра и установки.",
         "notif_reminder_title": "Напоминание об обновлении системы",
         "notif_reminder_body": "Прошло 14 дней с момента последнего полного обновления. Доступно {size} МБ обновлений.",
+        "notif_open_updates": "Открыть обновления",
         "colors_presets_title": "Готовые цвета",
         "colors_presets_desc": "Выберите цвет для немедленного применения",
         "colors_custom_title": "Пользовательский цвет",
@@ -2962,6 +2969,7 @@ TRANSLATIONS = {
         "notif_important_body": "Estão disponíveis novas atualizações com um total de {size} MB. Clique para ver e instalar.",
         "notif_reminder_title": "Lembrete de Atualização do Sistema",
         "notif_reminder_body": "Passaram 14 dias desde a última atualização completa. Há {size} MB prontos a instalar.",
+        "notif_open_updates": "Abrir Atualizações",
         "colors_presets_title": "Cores predefinidas",
         "colors_presets_desc": "Escolha uma cor para aplicar imediatamente",
         "colors_custom_title": "Cor personalizada",
@@ -3359,6 +3367,7 @@ TRANSLATIONS = {
         "notif_important_body": "Sono disponibili nuovi aggiornamenti per un totale di {size} MB. Fai clic per visualizzare e installare.",
         "notif_reminder_title": "Promemoria aggiornamento di sistema",
         "notif_reminder_body": "Sono trascorsi 14 giorni dall'ultimo aggiornamento completo. Ci sono {size} MB pronti per l'installazione.",
+        "notif_open_updates": "Apri aggiornamenti",
         "colors_presets_title": "Colori predefiniti",
         "colors_presets_desc": "Scegli un colore da applicare subito",
         "colors_custom_title": "Colore personalizzato",
@@ -3756,6 +3765,7 @@ TRANSLATIONS = {
         "notif_important_body": "发现总计 {size} MB 的新更新。点击以查看详情并安装。",
         "notif_reminder_title": "系统更新提醒",
         "notif_reminder_body": "距离上次完整更新已有 14 天。已有 {size} MB 的更新等待安装。",
+        "notif_open_updates": "打开更新",
         "colors_presets_title": "预设颜色",
         "colors_presets_desc": "选择一种颜色并立即应用到桌面和应用程序",
         "colors_custom_title": "自定义颜色",
@@ -4435,10 +4445,11 @@ def get_current_booted_digest():
 
 
 def get_active_deployment_image_info():
-    """Extract local image digest and clean OCI image reference from deployments[0]."""
+    """Extract local image digest and clean OCI image reference from the booted deployment."""
     try:
         res = subprocess.run(
             ["rpm-ostree", "status", "--json"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=15,
@@ -4448,7 +4459,10 @@ def get_active_deployment_image_info():
             data = json.loads(res.stdout)
             deployments = data.get("deployments", [])
             if deployments:
-                active = deployments[0]
+                active = next(
+                    (d for d in deployments if isinstance(d, dict) and d.get("booted") is True),
+                    deployments[0],
+                )
                 local_digest = (
                     active.get("container-image-reference-digest")
                     or active.get("base-commit-meta", {}).get("ostree.manifest-digest")
@@ -4534,6 +4548,19 @@ def parse_ostree_deployments(raw_json: str) -> dict:
                 result["rollback"] = entry
 
     return result
+
+
+def validate_rpm_package_names(pkgs):
+    """Validate RPM package names strictly to prevent CLI flag or shell injection."""
+    valid = []
+    for p in pkgs or []:
+        if not isinstance(p, str):
+            raise ValueError(f"Invalid package name type: {type(p).__name__}")
+        name = p.strip()
+        if not name or name.startswith("-") or not re.fullmatch(r"[a-zA-Z0-9._+-]+", name):
+            raise ValueError(f"Invalid RPM package name: {p!r}")
+        valid.append(name)
+    return valid
 
 
 def find_shadowed_extensions(
@@ -4818,7 +4845,10 @@ def compute_rpm_ostree_update_size_mb(image_ref, local_digest):
             if target_digest:
                 if local_digest and target_digest == local_digest:
                     return 0.0
-                repo_part = image_ref.split(":")[0]
+                base_ref = image_ref.split("@", 1)[0]
+                last_slash = base_ref.rfind("/")
+                last_colon = base_ref.rfind(":")
+                repo_part = base_ref.rsplit(":", 1)[0] if last_colon > last_slash else base_ref
                 res2 = subprocess.run(
                     ["skopeo", "inspect", "--raw", f"docker://{repo_part}@{target_digest}"],
                     capture_output=True,
@@ -4883,14 +4913,46 @@ def compute_flatpak_update_size_mb():
 
 def send_desktop_notification(title, body, icon="sadeem-updater", urgency="normal"):
     """Dispatches a desktop notification with default action opening sadeem-system updates tab."""
-    script = f'''
-action=$(notify-send -a "sadeem-updater" -i "{icon}" -u "{urgency}" -h string:desktop-entry:sadeem-updater -A default="فتح التحديثات" "{title}" "{body}" 2>/dev/null)
-if [ -n "$action" ]; then
-    /usr/bin/sadeem-system --tab=updates &
-fi
-'''
     try:
-        subprocess.Popen(["bash", "-c", script], start_new_session=True)
+        action_label = t("notif_open_updates")
+        cmd = [
+            "notify-send",
+            "-a", "sadeem-updater",
+            "-i", str(icon),
+            "-u", str(urgency),
+            "-h", "string:desktop-entry:sadeem-updater",
+            "-A", f"default={action_label}",
+            "--",
+            str(title),
+            str(body),
+        ]
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+        )
+
+        def _wait_for_action():
+            try:
+                out, _ = proc.communicate(timeout=300)
+                if out and out.strip():
+                    subprocess.Popen(
+                        ["/usr/bin/sadeem-system", "--tab=updates"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+        threading.Thread(target=_wait_for_action, daemon=True).start()
     except Exception as e:
         print(f"Error sending desktop notification: {e}", file=sys.stderr)
 
@@ -4946,19 +5008,37 @@ def run_background_update_check():
         if total_size_mb <= 50.0 and not metered and not battery_low:
             # Silently stage update
             try:
+                all_ok = True
                 # Stage ostree update if ostree has updates
                 if ostree_size_mb > 0:
-                    subprocess.run(["rpm-ostree", "upgrade"], capture_output=True, timeout=600, check=False)
+                    res_ostree = subprocess.run(
+                        ["rpm-ostree", "upgrade"],
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        timeout=600,
+                        check=False,
+                    )
+                    if res_ostree.returncode != 0:
+                        all_ok = False
                 # Update flatpaks if any
                 if flatpak_size_mb > 0:
-                    subprocess.run(["flatpak", "update", "-y"], capture_output=True, timeout=600, check=False)
-                
-                send_desktop_notification(
-                    title=t("notif_staged_title"),
-                    body=t("notif_staged_body", size=f"{total_size_mb:.1f}"),
-                    icon="software-update-available-symbolic",
-                    urgency="low"
-                )
+                    res_fp = subprocess.run(
+                        ["flatpak", "update", "-y", "--noninteractive"],
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        timeout=600,
+                        check=False,
+                    )
+                    if res_fp.returncode != 0:
+                        all_ok = False
+
+                if all_ok:
+                    send_desktop_notification(
+                        title=t("notif_staged_title"),
+                        body=t("notif_staged_body", size=f"{total_size_mb:.1f}"),
+                        icon="software-update-available-symbolic",
+                        urgency="low"
+                    )
             except Exception as e:
                 print(f"Error staging update in background: {e}", file=sys.stderr)
         else:
@@ -6257,6 +6337,15 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
         self.refresh_rollback_status()
 
     def _on_window_destroy(self, *_args):
+        self._stop_upd_timers_sync()
+        for attr in ("drv_pulse_timer", "_drv_busy_poll_id"):
+            tid = getattr(self, attr, None)
+            if tid is not None:
+                try:
+                    GLib.source_remove(tid)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         for tid in getattr(self, "_bar_debounce_timers", {}).values():
             if tid:
                 try:
@@ -6368,8 +6457,8 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
 
         def _worker():
             try:
-                subprocess.run(["pkexec", "rpm-ostree", "cancel"], capture_output=True, text=True, check=False, timeout=30)
-                subprocess.run(["pkexec", "rpm-ostree", "cleanup", "-m"], capture_output=True, text=True, check=False, timeout=60)
+                subprocess.run(["rpm-ostree", "cancel"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=30)
+                subprocess.run(["rpm-ostree", "cleanup", "-m"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=60)
             except Exception:
                 pass
 
@@ -6399,42 +6488,20 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
 
         def _cancel_worker():
             try:
-                subprocess.run(["pkexec", "rpm-ostree", "cancel"], capture_output=True, text=True, check=False, timeout=15)
+                subprocess.run(["rpm-ostree", "cancel"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=15)
             except Exception:
                 pass
             proc = getattr(self, "_current_update_proc", None)
             if proc is not None:
-                try:
-                    proc.terminate()
-                    time.sleep(0.5)
-                    if proc.poll() is None:
-                        proc.kill()
-                except Exception:
-                    pass
-
-            def _reset_ui():
-                self.stop_all_upd_timers()
-                self.stop_upd_pulse()
-                self.is_updating = False
-                self.current_update_stage = "idle"
-                self.btn_cancel_update.set_visible(False)
-                self.btn_cancel_update.set_sensitive(True)
-                if hasattr(self, "btn_cleanup_cache"):
-                    self.btn_cleanup_cache.set_sensitive(True)
-                if hasattr(self, "btn_header_cleanup"):
-                    self.btn_header_cleanup.set_sensitive(True)
-                self.upd_spinner.stop()
-                self.upd_spinner.set_visible(False)
-                self.upd_progress_bar.set_visible(False)
-                self.sys_row.set_sensitive(True)
-                self.flatpak_row.set_sensitive(True)
-                self.box_row.set_sensitive(True)
-                self.check_box_availability()
-                self.update_action_button_state()
-                self.upd_status_label.set_text(t("status_update_cancelled"))
-                return False
-
-            GLib.idle_add(_reset_ui)
+                proc_args = " ".join(str(a) for a in (getattr(proc, "args", None) or []))
+                if "pkexec" not in proc_args and "rpm-ostree" not in proc_args:
+                    try:
+                        proc.terminate()
+                        time.sleep(0.5)
+                        if proc.poll() is None:
+                            proc.kill()
+                    except Exception:
+                        pass
 
         threading.Thread(target=_cancel_worker, daemon=True).start()
 
@@ -7732,9 +7799,12 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
 
             if proc.returncode == 0:
                 if is_rpm_ostree:
+                    out_joined = "\n".join(output_lines)
+                    has_no_upgrade = "no upgrade available" in out_joined.lower()
                     if task_idx == total_tasks - 1:
-                        self.update_upd_progress(1.0, text=t("status_sys_ready_reboot"))
-                        self._set_upd_status_text(t("status_sys_ready_reboot"))
+                        done_txt = t("status_upd_complete") if has_no_upgrade else t("status_sys_ready_reboot")
+                        self.update_upd_progress(1.0, text=done_txt)
+                        self._set_upd_status_text(done_txt)
                     else:
                         self.update_upd_progress(0.95)
                 else:
@@ -7781,7 +7851,7 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
                 if task == "sys":
                     GLib.idle_add(lambda: self.upd_status_label.set_text(t("status_sys")))
                     code, out = self.run_upd_command_with_retry(
-                        ["pkexec", "rpm-ostree", "upgrade"],
+                        ["rpm-ostree", "upgrade"],
                         "rpm-ostree upgrade",
                         idx,
                         total,
@@ -7798,15 +7868,15 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
                             self.append_upd_log("")
                             self.append_upd_log("=== " + t("status_auto_heal_retry") + " ===")
                             try:
-                                subprocess.run(["pkexec", "rpm-ostree", "cancel"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=30)
-                                subprocess.run(["pkexec", "rpm-ostree", "cleanup", "-m"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=60)
+                                subprocess.run(["rpm-ostree", "cancel"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=30)
+                                subprocess.run(["rpm-ostree", "cleanup", "-m"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=60)
                             except Exception as e:
                                 self.append_upd_log(f"Auto-heal cleanup error: {e}")
                             time.sleep(1.0)
                             if getattr(self, "_update_cancelled", False):
                                 return
                             code, out = self.run_upd_command(
-                                ["pkexec", "rpm-ostree", "upgrade"],
+                                ["rpm-ostree", "upgrade"],
                                 "rpm-ostree upgrade (auto-retry)",
                                 idx,
                                 total
@@ -7896,13 +7966,15 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
             overall_success = False
             self.append_upd_log(f"Unexpected update error: {e}")
         finally:
-            if not getattr(self, "_update_cancelled", False):
-                GLib.idle_add(self.on_updates_finished, overall_success)
+            was_cancelled = bool(getattr(self, "_update_cancelled", False))
+            GLib.idle_add(self.on_updates_finished, overall_success, was_cancelled)
 
-    def on_updates_finished(self, success):
+    def on_updates_finished(self, success, cancelled=False):
         self.is_updating = False
         self.stop_all_upd_timers()
         self.stop_upd_pulse()
+        self.upd_spinner.stop()
+        self.upd_spinner.set_visible(False)
         self.btn_cancel_update.set_visible(False)
         self.btn_cancel_update.set_sensitive(True)
         if hasattr(self, "btn_cleanup_cache"):
@@ -7913,6 +7985,13 @@ class SadeemSystemWindow(Adw.ApplicationWindow):
         self.flatpak_row.set_sensitive(True)
         self.box_row.set_sensitive(True)
         self.check_box_availability()
+
+        if cancelled:
+            self.current_update_stage = "idle"
+            self.upd_progress_bar.set_visible(False)
+            self.update_action_button_state()
+            self.upd_status_label.set_text(t("status_update_cancelled"))
+            return False
 
         if success:
             record_manual_full_update()
@@ -10423,11 +10502,23 @@ stage {{
             if rec.get("needs_fprintd_enable"):
                 needs_fprintd = True
 
+        try:
+            pkgs = validate_rpm_package_names(pkgs)
+        except ValueError as exc:
+            GLib.idle_add(self.append_drv_log, f"\n[Error]: {exc}\n")
+            GLib.idle_add(self._finish_drv_operation, 1, t("drv_done"), True)
+            return
+
+        if not pkgs:
+            GLib.idle_add(self.append_drv_log, "\n[Error]: No valid driver packages selected.\n")
+            GLib.idle_add(self._finish_drv_operation, 1, t("drv_done"), True)
+            return
+
         quoted_pkgs = " ".join(shlex.quote(p) for p in pkgs)
         script_lines = [
             "set -e",
             "echo '===SADEEM_STAGE:DOWNLOADING==='",
-            f"echo 'Installing packages via rpm-ostree: {' '.join(pkgs)}'",
+            f"echo 'Installing packages via rpm-ostree: {quoted_pkgs}'",
             f"rpm-ostree install -y --idempotent {quoted_pkgs}",
         ]
 
@@ -10442,7 +10533,7 @@ stage {{
             script_lines.extend([
                 "echo '===SADEEM_STAGE:AKMODS==='",
                 "echo 'Building kernel modules (akmods)...'",
-                "akmods --force 2>&1 || true",
+                "akmods --force 2>&1",
             ])
 
         if needs_fprintd:
@@ -10530,9 +10621,13 @@ stage {{
                     frac = min(0.92, frac + 0.02)
                     self._set_drv_progress(frac, t("drv_fw_updating"))
             rc = proc.wait()
-            # fwupdmgr exit code 2 means nothing to do / already updated
-            norm_rc = 0 if rc in (0, 2) else rc
-            GLib.idle_add(self._finish_drv_operation, norm_rc, t("drv_fw_done"), True)
+            # fwupdmgr exit code 2 means nothing to do / already updated (no reboot needed)
+            if rc == 2:
+                GLib.idle_add(self._finish_drv_operation, 0, t("status_all_updated"), False)
+            elif rc == 0:
+                GLib.idle_add(self._finish_drv_operation, 0, t("drv_fw_done"), True)
+            else:
+                GLib.idle_add(self._finish_drv_operation, rc, t("drv_fw_done"), False)
         except Exception as e:
             GLib.idle_add(self.append_drv_log, f"\n[Error]: {e}\n")
             GLib.idle_add(self._finish_drv_operation, 1, t("drv_fw_done"), True)
@@ -10582,7 +10677,7 @@ stage {{
         btn_row.append(btn_ok)
 
         def _submit(*_a):
-            pw = entry.get_text().strip()
+            pw = entry.get_text()
             if len(pw) < 8:
                 self.toast_overlay.add_toast(Adw.Toast.new(t("drv_mok_dialog_body")))
                 return
@@ -10595,14 +10690,13 @@ stage {{
         dialog.present()
 
     def run_mok_enroll_thread(self, mok_pass):
-        qpass = shlex.quote(mok_pass)
-        script = f"""set -e
+        script = """set -e
 if [ ! -f /etc/pki/akmods/certs/public_key.der ]; then
     echo 'Generating akmods Secure Boot signing key...'
-    kmodgenca -a || true
+    kmodgenca -a </dev/null || true
 fi
 if [ -f /etc/pki/akmods/certs/public_key.der ]; then
-    printf '%s\\n%s\\n' {qpass} {qpass} | mokutil --import /etc/pki/akmods/certs/public_key.der
+    mokutil --import /etc/pki/akmods/certs/public_key.der
     echo 'MOK signing key imported successfully.'
 else
     echo 'Error: /etc/pki/akmods/certs/public_key.der not found.' >&2
@@ -10613,11 +10707,16 @@ fi
             self._set_drv_progress(0.35, t("drv_mok_enrolling"))
             proc = subprocess.Popen(
                 ["pkexec", "/usr/bin/bash", "-c", script],
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1
             )
+            if proc.stdin:
+                proc.stdin.write(f"{mok_pass}\n{mok_pass}\n")
+                proc.stdin.flush()
+                proc.stdin.close()
             for line in proc.stdout:
                 GLib.idle_add(self.append_drv_log, line)
             rc = proc.wait()
@@ -10660,12 +10759,24 @@ echo 'Kernel arguments updated successfully! Please reboot.'
         threading.Thread(target=self.run_uninstall_thread, args=(pkgs,), daemon=True).start()
 
     def run_uninstall_thread(self, pkgs):
+        try:
+            pkgs = validate_rpm_package_names(pkgs)
+        except ValueError as exc:
+            GLib.idle_add(self.append_drv_log, f"\n[Error]: {exc}\n")
+            GLib.idle_add(self._finish_drv_operation, 1, t("drv_uninstalled_done"), True)
+            return
+
+        if not pkgs:
+            GLib.idle_add(self.append_drv_log, "\n[Error]: No valid driver packages to uninstall.\n")
+            GLib.idle_add(self._finish_drv_operation, 1, t("drv_uninstalled_done"), True)
+            return
+
         quoted_pkgs = " ".join(shlex.quote(p) for p in pkgs)
         script = f"""set -e
-echo '[1/2] Uninstalling NVIDIA driver packages: {' '.join(pkgs)}'
-rpm-ostree uninstall {quoted_pkgs} || true
+echo '[1/2] Uninstalling NVIDIA driver packages: {quoted_pkgs}'
+rpm-ostree uninstall {quoted_pkgs}
 echo '[2/2] Removing nouveau blacklist from kargs...'
-rpm-ostree kargs --delete-if-present="rd.driver.blacklist=nouveau" --delete-if-present="modprobe.blacklist=nouveau" --delete-if-present="nvidia-drm.modeset=1" || true
+rpm-ostree kargs --delete-if-present="rd.driver.blacklist=nouveau" --delete-if-present="modprobe.blacklist=nouveau" --delete-if-present="nvidia-drm.modeset=1"
 echo 'NVIDIA driver uninstalled! Please restart.'
 """
         try:
@@ -10823,19 +10934,7 @@ echo 'NVIDIA driver uninstalled! Please restart.'
 
     def check_box_availability(self):
         def _check():
-            has_box = False
-            try:
-                res = subprocess.run(
-                    ["distrobox", "list", "--no-color"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False
-                )
-                if res.returncode == 0 and "sadeem-box" in res.stdout:
-                    has_box = True
-            except Exception:
-                has_box = False
+            has_box = sadeem_box_container_exists()
 
             def _update():
                 if hasattr(self, "box_status_row") and self.box_status_row:

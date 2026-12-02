@@ -475,5 +475,279 @@ class TestNetworkRetry(unittest.TestCase):
             self.assertIn("{max_attempts}", table["status_upd_network_retry"])
 
 
+class TestWave1SecurityAndCorrectness(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import pathlib
+
+        cls.mod = load_sadeem_system_module()
+        cls.repo_root = pathlib.Path(__file__).resolve().parent.parent
+
+    def test_polkit_rule_restricts_to_native_rpm_ostree_actions(self):
+        import inspect
+
+        rules_path = self.repo_root / "etc/polkit-1/rules.d/49-sadeem-updater.rules"
+        content = rules_path.read_text(encoding="utf-8")
+        normalized = " ".join(content.split())
+        self.assertNotIn("org.freedesktop.policykit.exec", content)
+        self.assertNotIn("/usr/bin/rpm-ostree", content)
+        for action_id in (
+            "org.projectatomic.rpmostree1.upgrade",
+            "org.projectatomic.rpmostree1.cleanup",
+            "org.projectatomic.rpmostree1.cancel",
+        ):
+            self.assertIn(action_id, content)
+        self.assertIn('subject.local && subject.active && subject.isInGroup("wheel")', normalized)
+
+        for method_name in ("on_cleanup_cache_clicked", "on_cancel_update_clicked", "run_updates_thread"):
+            src = inspect.getsource(getattr(self.mod.SadeemSystemWindow, method_name))
+            self.assertNotIn('"pkexec", "rpm-ostree"', src)
+            self.assertIn('"rpm-ostree"', src)
+
+        for method_name in ("run_selected_drivers_thread", "run_uninstall_thread", "run_mok_enroll_thread", "run_fw_update_thread"):
+            src = inspect.getsource(getattr(self.mod.SadeemSystemWindow, method_name))
+            self.assertIn('"pkexec"', src)
+
+    def test_send_desktop_notification_has_no_shell_injection_and_i18n(self):
+        import inspect
+        import unittest.mock as mock
+
+        src = inspect.getsource(self.mod.send_desktop_notification)
+        self.assertNotIn("bash -c", src)
+        self.assertNotIn("shell=True", src)
+
+        for lang, table in self.mod.TRANSLATIONS.items():
+            self.assertIn("notif_open_updates", table, f"Missing notif_open_updates in {lang}")
+            self.assertTrue(str(table["notif_open_updates"]).strip())
+
+        fake_proc = mock.MagicMock()
+        fake_proc.communicate.return_value = ("", "")
+        with mock.patch.object(self.mod.subprocess, "Popen", return_value=fake_proc) as popen_mock, \
+             mock.patch.object(self.mod.threading, "Thread") as thread_mock:
+            self.mod.send_desktop_notification("Title $(id)", "Body `uname -a`", urgency="normal")
+            popen_mock.assert_called_once()
+            cmd = popen_mock.call_args[0][0]
+            self.assertEqual(cmd[0], "notify-send")
+            self.assertIn(f"default={self.mod.t('notif_open_updates')}", cmd)
+            self.assertIn("--", cmd)
+            self.assertEqual(cmd[-2:], ["Title $(id)", "Body `uname -a`"])
+            thread_mock.assert_called_once()
+
+    def test_booted_deployment_port_ref_and_background_check_guards(self):
+        import json
+        import subprocess as sp
+        import unittest.mock as mock
+
+        status_payload = {
+            "deployments": [
+                {
+                    "booted": False,
+                    "staged": True,
+                    "container-image-reference": "ostree-image-signed:docker://localhost:5000/sadeem/os:staged",
+                    "container-image-reference-digest": "sha256:staged000",
+                },
+                {
+                    "booted": True,
+                    "container-image-reference": "ostree-image-signed:docker://localhost:5000/sadeem/os:latest",
+                    "container-image-reference-digest": "sha256:booted111",
+                },
+            ]
+        }
+        with mock.patch.object(
+            self.mod.subprocess,
+            "run",
+            return_value=sp.CompletedProcess(["rpm-ostree"], 0, stdout=json.dumps(status_payload), stderr=""),
+        ):
+            digest, ref = self.mod.get_active_deployment_image_info()
+            self.assertEqual(digest, "sha256:booted111")
+            self.assertEqual(ref, "localhost:5000/sadeem/os:latest")
+
+        index_json = json.dumps({
+            "schemaVersion": 2,
+            "manifests": [
+                {"platform": {"os": "linux", "architecture": "amd64"}, "digest": "sha256:archdigest"}
+            ],
+        })
+        arch_json = json.dumps({
+            "layers": [{"digest": "sha256:missinglayer", "size": 1024 * 1024}]
+        })
+        skopeo_calls = []
+
+        def fake_skopeo(cmd, **_kwargs):
+            skopeo_calls.append(cmd)
+            if len(skopeo_calls) == 1:
+                return sp.CompletedProcess(cmd, 0, stdout=index_json, stderr="")
+            return sp.CompletedProcess(cmd, 0, stdout=arch_json, stderr="")
+
+        with mock.patch.object(self.mod.subprocess, "run", side_effect=fake_skopeo), \
+             mock.patch.object(self.mod.os.path, "exists", return_value=False):
+            mb = self.mod.compute_rpm_ostree_update_size_mb("localhost:5000/sadeem/os:latest", "sha256:old")
+            self.assertEqual(mb, 1.0)
+            self.assertEqual(
+                skopeo_calls[1],
+                ["skopeo", "inspect", "--raw", "docker://localhost:5000/sadeem/os@sha256:archdigest"],
+            )
+
+        def run_bg_with_rc(ostree_rc):
+            recorded_cmds = []
+
+            def fake_run(cmd, **_kwargs):
+                recorded_cmds.append(cmd)
+                if cmd[:2] == ["rpm-ostree", "upgrade"]:
+                    return sp.CompletedProcess(cmd, ostree_rc, stdout="", stderr="")
+                return sp.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with mock.patch.object(self.mod, "load_updater_config", return_value={"policy": "smart"}), \
+                 mock.patch.object(self.mod, "load_updater_state", return_value={"last_full_update": 1e12, "last_reminder_sent": 0.0}), \
+                 mock.patch.object(self.mod, "save_updater_state"), \
+                 mock.patch.object(self.mod, "time") as time_mock, \
+                 mock.patch.object(self.mod, "get_active_deployment_image_info", return_value=("sha256:a", "ghcr.io/x/y:latest")), \
+                 mock.patch.object(self.mod, "compute_rpm_ostree_update_size_mb", return_value=10.0), \
+                 mock.patch.object(self.mod, "compute_flatpak_update_size_mb", return_value=5.0), \
+                 mock.patch.object(self.mod, "is_network_metered", return_value=False), \
+                 mock.patch.object(self.mod, "is_battery_low", return_value=False), \
+                 mock.patch.object(self.mod, "send_desktop_notification") as notif_mock, \
+                 mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run):
+                time_mock.time.return_value = 1e12 + 60.0
+                self.mod.run_background_update_check()
+                return recorded_cmds, notif_mock
+
+        cmds_fail, notif_fail = run_bg_with_rc(1)
+        self.assertIn(["flatpak", "update", "-y", "--noninteractive"], cmds_fail)
+        notif_fail.assert_not_called()
+
+        cmds_ok, notif_ok = run_bg_with_rc(0)
+        self.assertIn(["flatpak", "update", "-y", "--noninteractive"], cmds_ok)
+        notif_ok.assert_called_once()
+
+    def test_mok_stdin_and_driver_package_validation(self):
+        import inspect
+        import unittest.mock as mock
+
+        self.assertEqual(
+            self.mod.validate_rpm_package_names(["akmod-nvidia", "xorg-x11-drv-nvidia-cuda"]),
+            ["akmod-nvidia", "xorg-x11-drv-nvidia-cuda"],
+        )
+        for bad in ("--install-from-file=/tmp/evil.rpm", "-y", "pkg;id", "pkg$(whoami)", ""):
+            with self.assertRaises(ValueError):
+                self.mod.validate_rpm_package_names([bad])
+
+        enroll_click_src = inspect.getsource(self.mod.SadeemSystemWindow.on_enroll_mok_clicked)
+        self.assertNotIn(".get_text().strip()", enroll_click_src)
+
+        for mname in ("run_selected_drivers_thread", "run_uninstall_thread"):
+            src = inspect.getsource(getattr(self.mod.SadeemSystemWindow, mname))
+            self.assertIn("validate_rpm_package_names", src)
+            for line in src.splitlines():
+                if "rpm-ostree " in line or "akmods --force" in line:
+                    self.assertNotIn("|| true", line)
+
+        dummy = mock.MagicMock()
+        dummy._set_drv_progress = mock.MagicMock()
+        dummy.append_drv_log = mock.MagicMock()
+        dummy._finish_drv_operation = mock.MagicMock()
+
+        fake_proc = mock.MagicMock()
+        fake_proc.stdin = mock.MagicMock()
+        fake_proc.stdout = iter(["ok\n"])
+        fake_proc.wait.return_value = 0
+
+        with mock.patch.object(self.mod.subprocess, "Popen", return_value=fake_proc) as popen_mock, \
+             mock.patch.object(self.mod.GLib, "idle_add"):
+            self.mod.SadeemSystemWindow.run_mok_enroll_thread(dummy, " p@ss word ")
+            cmd = popen_mock.call_args[0][0]
+            self.assertNotIn("p@ss word", " ".join(str(x) for x in cmd))
+            fake_proc.stdin.write.assert_called_once_with(" p@ss word \n p@ss word \n")
+
+    def test_ui_timers_cancel_race_fw_exit2_no_upgrade_and_exact_box(self):
+        import inspect
+        import types
+        import unittest.mock as mock
+
+        dummy = types.SimpleNamespace(
+            _stop_upd_timers_sync=mock.MagicMock(),
+            drv_pulse_timer=101,
+            _drv_busy_poll_id=102,
+            _bar_debounce_timers={"btn": 103},
+            _menu_settings=None,
+            _menu_signal_ids=[],
+            _bar_settings=None,
+            _bar_signal_ids=[],
+        )
+        with mock.patch.object(self.mod.GLib, "source_remove") as remove_mock:
+            self.mod.SadeemSystemWindow._on_window_destroy(dummy)
+            dummy._stop_upd_timers_sync.assert_called_once()
+            removed = [call.args[0] for call in remove_mock.call_args_list]
+            self.assertEqual(sorted(removed), [101, 102, 103])
+            self.assertIsNone(dummy.drv_pulse_timer)
+            self.assertIsNone(dummy._drv_busy_poll_id)
+
+        cancel_dummy = types.SimpleNamespace(
+            is_updating=True,
+            _update_cancelled=False,
+            _update_cancel_event=mock.MagicMock(),
+            btn_cancel_update=mock.MagicMock(),
+            upd_status_label=mock.MagicMock(),
+            append_upd_log=mock.MagicMock(),
+            _current_update_proc=mock.MagicMock(args=["rpm-ostree", "upgrade"]),
+        )
+        with mock.patch.object(self.mod.threading, "Thread") as thread_mock:
+            self.mod.SadeemSystemWindow.on_cancel_update_clicked(cancel_dummy, None)
+            self.assertTrue(cancel_dummy.is_updating)
+            self.assertTrue(cancel_dummy._update_cancelled)
+            cancel_dummy.btn_cancel_update.set_sensitive.assert_called_once_with(False)
+            thread_mock.assert_called_once()
+
+        fw_dummy = types.SimpleNamespace(
+            _set_drv_progress=mock.MagicMock(),
+            append_drv_log=mock.MagicMock(),
+            _finish_drv_operation=mock.MagicMock(),
+        )
+        fw_proc = mock.MagicMock()
+        fw_proc.stdout = iter(["Devices are up to date\n"])
+        fw_proc.wait.return_value = 2
+        with mock.patch.object(self.mod.subprocess, "Popen", return_value=fw_proc), \
+             mock.patch.object(self.mod.GLib, "idle_add") as idle_mock:
+            self.mod.SadeemSystemWindow.run_fw_update_thread(fw_dummy)
+            idle_mock.assert_any_call(fw_dummy._finish_drv_operation, 0, self.mod.t("status_all_updated"), False)
+
+        upd_dummy = types.SimpleNamespace(
+            _current_update_proc=None,
+            _update_cancelled=False,
+            _upd_current_frac=0.05,
+            start_upd_checking_progression=mock.MagicMock(),
+            start_upd_downloading_progression=mock.MagicMock(),
+            start_upd_staging_progression=mock.MagicMock(),
+            start_upd_pulse=mock.MagicMock(),
+            stop_upd_pulse=mock.MagicMock(),
+            stop_all_upd_timers=mock.MagicMock(),
+            update_upd_progress=mock.MagicMock(),
+            _set_upd_status_text=mock.MagicMock(),
+            append_upd_log=mock.MagicMock(),
+        )
+
+        def fake_upd_popen(cmd, **kwargs):
+            os.write(kwargs["stdout"], b"No upgrade available.\n")
+            p = mock.MagicMock()
+            p.args = cmd
+            p.returncode = 0
+            p.wait.return_value = 0
+            p.poll.return_value = 0
+            return p
+
+        with mock.patch.object(self.mod.subprocess, "Popen", side_effect=fake_upd_popen), \
+             mock.patch.object(self.mod.GLib, "idle_add"):
+            rc, out = self.mod.SadeemSystemWindow.run_upd_command(upd_dummy, ["rpm-ostree", "upgrade"], "System", 0, 1)
+            self.assertEqual(rc, 0)
+            self.assertIn("No upgrade available.", out)
+            upd_dummy.update_upd_progress.assert_any_call(1.0, text=self.mod.t("status_upd_complete"))
+            upd_dummy._set_upd_status_text.assert_called_with(self.mod.t("status_upd_complete"))
+            for call in upd_dummy._set_upd_status_text.call_args_list:
+                self.assertNotEqual(call.args[0], self.mod.t("status_sys_ready_reboot"))
+
+        box_src = inspect.getsource(self.mod.SadeemSystemWindow.check_box_availability)
+        self.assertIn("sadeem_box_container_exists()", box_src)
+
+
 if __name__ == "__main__":
     unittest.main()
