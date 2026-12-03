@@ -1,0 +1,567 @@
+# -*- coding: utf-8 -*-
+"""Main GTK4 / Libadwaita application shell for Sadeem Settings (org.sadeem.System)."""
+
+from __future__ import annotations
+
+import os
+import sys
+from typing import Any, Optional
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+
+from backends.background_updater import run_background_update_check
+from backends.theme_backend import PRESET_HEXES
+from i18n import LANG, is_rtl, t
+from pages.apps_page import AppsPage
+from pages.appearance_page import AppearancePage
+from pages.desktop_page import DesktopPage, build_bar_page, build_menu_page
+from pages.placeholder_page import build_placeholder_page
+from pages.privacy_page import PrivacyPage
+from pages.system_page import AboutPage, SystemPage
+from utils import (
+    SignalRegistry,
+    open_sadeem_store,
+    parse_cli_details,
+    safe_icon,
+    setup_icon_theme,
+)
+
+APP_ID = "org.sadeem.System"
+
+
+def _build_base_css() -> str:
+    css = """
+    .sadeem-gradient-badge {
+        background: linear-gradient(135deg, #7a1c33 0%, #115e59 100%);
+        border: 2px solid rgba(203, 213, 225, 0.45);
+        border-radius: 9999px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+    }
+    .sadeem-gradient-badge image {
+        color: #ffffff;
+    }
+    .sadeem-header-title {
+        font-size: 21px;
+        font-weight: 800;
+    }
+    .sadeem-header-subtitle {
+        font-size: 13px;
+        opacity: 0.82;
+    }
+    .sadeem-sidebar-group {
+        font-size: 11px;
+        font-weight: 700;
+        opacity: 0.65;
+        padding: 10px 14px 4px 14px;
+    }
+    .sadeem-pill-badge {
+        border-radius: 9999px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        background-color: rgba(122, 28, 51, 0.16);
+        color: #c24162;
+    }
+    .color-circle {
+        min-width: 42px;
+        min-height: 42px;
+        border-radius: 9999px;
+        padding: 0;
+        margin: 4px 6px;
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+        transition: transform 120ms ease;
+    }
+    .color-circle:hover {
+        transform: scale(1.08);
+    }
+    .color-circle.selected {
+        border: 3px solid #ffffff;
+        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .check-icon {
+        color: #ffffff;
+    }
+    .sadeem-wall-thumb {
+        border-radius: 10px;
+        padding: 3px;
+        border: 1px solid alpha(currentColor, 0.16);
+    }
+    .sadeem-wall-thumb:hover {
+        border-color: #7a1c33;
+    }
+    """
+    for i, hex_code in enumerate(PRESET_HEXES):
+        css += f"""
+        .preset-color-{i} {{
+            background-color: {hex_code};
+            background-image: none;
+        }}
+        .preset-color-{i}:hover {{
+            background-color: {hex_code};
+        }}
+        """
+    return css
+
+
+SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
+    (
+        "nav_group_connectivity",
+        [
+            {
+                "id": "network",
+                "title_key": "nav_network",
+                "desc_key": "nav_network_desc",
+                "icons": ["network-wireless-symbolic", "network-workgroup-symbolic"],
+                "gnome_panel": "network",
+                "keywords": "network wifi internet ethernet vpn proxy شبكة واي فاي إنترنت سلكية",
+            },
+            {
+                "id": "bluetooth",
+                "title_key": "nav_bluetooth",
+                "desc_key": "nav_bluetooth_desc",
+                "icons": ["bluetooth-active-symbolic", "bluetooth-symbolic"],
+                "gnome_panel": "bluetooth",
+                "keywords": "bluetooth wireless audio devices بلوتوث لاسلكي سماعات اقتران",
+            },
+        ],
+    ),
+    (
+        "nav_group_personalization",
+        [
+            {
+                "id": "appearance",
+                "title_key": "nav_appearance",
+                "desc_key": "nav_appearance_desc",
+                "icons": ["preferences-desktop-appearance-symbolic", "preferences-desktop-theme-symbolic"],
+                "keywords": "appearance theme dark light accent color wallpaper icon cursor shell gtk font scale lock clock مظهر داكن فاتح ألوان تمييز خلفية خلفيات أيقونات مؤشر خطوط قفل ساعة",
+            },
+            {
+                "id": "desktop",
+                "title_key": "nav_desktop",
+                "desc_key": "nav_desktop_desc",
+                "icons": ["preferences-system-windows-symbolic", "view-grid-symbolic"],
+                "keywords": "desktop windows multitasking titlebar minimize maximize workspaces hot corner tiling نوافذ شريط عنوان تصغير تكبير ركن فعال تبليط مساحات عمل تعدد مهام",
+            },
+            {
+                "id": "bar",
+                "title_key": "nav_bar",
+                "desc_key": "nav_bar_desc",
+                "icons": ["view-continuous-symbolic", "preferences-desktop-display-symbolic"],
+                "keywords": "bar dock panel archipelago islands transparency indicator شريط مهام حوض أرخبيل جزر عائمة شفافية مؤشر",
+            },
+            {
+                "id": "menu",
+                "title_key": "nav_menu",
+                "desc_key": "nav_menu_desc",
+                "icons": ["view-app-grid-symbolic", "start-here-symbolic"],
+                "keywords": "menu launcher super width height smart groups recent most used قائمة سديم أبعاد عرض ارتفاع مجموعات ذكية",
+            },
+        ],
+    ),
+    (
+        "nav_group_hardware",
+        [
+            {
+                "id": "displays",
+                "title_key": "nav_displays",
+                "desc_key": "nav_displays_desc",
+                "icons": ["video-display-symbolic", "preferences-desktop-display-symbolic"],
+                "gnome_panel": "display",
+                "keywords": "display monitor resolution scale refresh night light شاشات عرض دقة تحجيم معدل تحديث إضاءة ليلية",
+            },
+            {
+                "id": "sound",
+                "title_key": "nav_sound",
+                "desc_key": "nav_sound_desc",
+                "icons": ["audio-speakers-symbolic", "audio-volume-high-symbolic"],
+                "gnome_panel": "sound",
+                "keywords": "sound audio speaker microphone volume alerts صوت سماعات ميكروفون تنبيهات",
+            },
+            {
+                "id": "power",
+                "title_key": "nav_power",
+                "desc_key": "nav_power_desc",
+                "icons": ["battery-good-symbolic", "system-shutdown-symbolic"],
+                "gnome_panel": "power",
+                "keywords": "power battery suspend balanced performance طاقة بطارية توفير أداء",
+            },
+            {
+                "id": "devices",
+                "title_key": "nav_devices",
+                "desc_key": "nav_devices_desc",
+                "icons": ["input-keyboard-symbolic", "input-mouse-symbolic"],
+                "gnome_panel": "keyboard",
+                "keywords": "keyboard mouse touchpad printers devices لوحة مفاتيح فأرة لوحة لمس طابعات أجهزة",
+            },
+        ],
+    ),
+    (
+        "nav_group_system",
+        [
+            {
+                "id": "apps",
+                "title_key": "nav_apps",
+                "desc_key": "nav_apps_desc",
+                "icons": ["view-list-symbolic", "system-software-install-symbolic"],
+                "keywords": "apps default browser autostart startup notifications dnd flatpak permissions تطبيقات افتراضية بدء تشغيل تنبيهات إشعارات عدم الإزعاج صلاحيات",
+            },
+            {
+                "id": "privacy",
+                "title_key": "nav_privacy",
+                "desc_key": "nav_privacy_desc",
+                "icons": ["security-high-symbolic", "preferences-system-privacy-symbolic"],
+                "keywords": "privacy security screen lock idle delay location camera mic history trash secure boot خصوصية أمان قفل شاشة موقع كاميرا ميكروفون تاريخ مهملات إقلاع آمن",
+            },
+            {
+                "id": "system",
+                "title_key": "nav_system",
+                "desc_key": "nav_system_desc",
+                "icons": ["emblem-system-symbolic", "system-run-symbolic"],
+                "keywords": "system language region date time clock ssh users online accounts recovery rollback pin ostree نظام لغة منطقة تاريخ وقت دخول بعيد مستخدمين حسابات تعافي ذري تراجع تثبيت",
+            },
+            {
+                "id": "about",
+                "title_key": "nav_about",
+                "desc_key": "nav_about_desc",
+                "icons": ["help-about-symbolic", "dialog-information-symbolic"],
+                "keywords": "about sadeem device hostname specs cpu gpu nvidia ram zram disk kernel gnome عن سديم مواصفات جهاز معالج رسوميات ذاكرة قرص نواة",
+            },
+        ],
+    ),
+]
+
+
+class SadeemSettingsWindow(Adw.ApplicationWindow):
+    """Unified Sadeem Settings window with 4 sidebar groups, 14 pages, and instant search."""
+
+    def __init__(
+        self,
+        app: Adw.Application,
+        initial_tab: str = "appearance",
+        store_redirect: Optional[str] = None,
+    ) -> None:
+        super().__init__(application=app, title=t("app_title"))
+        self.set_default_size(1160, 760)
+        self.set_size_request(760, 520)
+
+        self._signals = SignalRegistry()
+        self._bar_widgets: dict[str, Any] = {}
+        self._base_css_provider: Optional[Gtk.CssProvider] = None
+        self._live_css_provider: Optional[Gtk.CssProvider] = None
+        self._setup_css()
+
+        self._nav_rows: dict[str, Gtk.ListBoxRow] = {}
+        self._group_header_rows: list[tuple[Gtk.ListBoxRow, list[dict[str, Any]]]] = []
+        self._page_meta: dict[str, dict[str, Any]] = {}
+
+        self._toast_overlay = Adw.ToastOverlay()
+        self.set_content(self._toast_overlay)
+
+        self._split = Adw.NavigationSplitView()
+        self._split.set_min_sidebar_width(250)
+        self._split.set_max_sidebar_width(310)
+        self._toast_overlay.set_child(self._split)
+
+        self._build_sidebar()
+        self._build_content()
+
+        if store_redirect in ("updates", "drivers"):
+            self._show_store_redirect_banner(store_redirect)
+
+        self.set_active_tab(initial_tab)
+        self.connect("close-request", self._on_close_request)
+
+    def _setup_css(self) -> None:
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+        self._base_css_provider = Gtk.CssProvider()
+        self._base_css_provider.load_from_string(_build_base_css())
+        Gtk.StyleContext.add_provider_for_display(
+            display,
+            self._base_css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+        self._live_css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(
+            display,
+            self._live_css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 200,
+        )
+
+    def _on_close_request(self, *_args: Any) -> bool:
+        self._signals.cleanup()
+        return False
+
+    def _on_window_destroy(self, *_args: Any) -> None:
+        self._signals.cleanup()
+
+    def show_toast(self, message: str) -> None:
+        self._toast_overlay.add_toast(Adw.Toast.new(message))
+
+    def _build_sidebar(self) -> None:
+        sb_toolbar = Adw.ToolbarView()
+        sb_header = Adw.HeaderBar()
+        sb_header.set_title_widget(Adw.WindowTitle(title=t("app_title"), subtitle=t("app_subtitle")))
+        sb_toolbar.add_top_bar(sb_header)
+
+        sb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        search_entry = Gtk.SearchEntry()
+        search_entry.set_placeholder_text(t("search_placeholder"))
+        search_entry.set_margin_top(6)
+        search_entry.set_margin_start(10)
+        search_entry.set_margin_end(10)
+        search_entry.connect("notify::text", self._on_sidebar_search_changed)
+        sb_box.append(search_entry)
+        self._search_entry = search_entry
+
+        self._sidebar_list = Gtk.ListBox()
+        self._sidebar_list.add_css_class("navigation-sidebar")
+        self._sidebar_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self._sidebar_list.connect("row-selected", self._on_nav_row_selected)
+
+        for grp_key, entries in SIDEBAR_SECTIONS:
+            hdr_row = Gtk.ListBoxRow()
+            hdr_row.set_selectable(False)
+            hdr_row.set_activatable(False)
+            hdr_lbl = Gtk.Label(label=t(grp_key), xalign=0)
+            hdr_lbl.add_css_class("sadeem-sidebar-group")
+            hdr_row.set_child(hdr_lbl)
+            self._sidebar_list.append(hdr_row)
+            self._group_header_rows.append((hdr_row, entries))
+
+            for entry in entries:
+                pid = entry["id"]
+                self._page_meta[pid] = entry
+                row = Gtk.ListBoxRow()
+                row._page_id = pid  # type: ignore[attr-defined]
+                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                box.set_margin_top(8)
+                box.set_margin_bottom(8)
+                box.set_margin_start(10)
+                box.set_margin_end(10)
+                box.append(Gtk.Image.new_from_icon_name(safe_icon(entry["icons"])))
+                lbl = Gtk.Label(label=t(entry["title_key"]), xalign=0)
+                lbl.set_hexpand(True)
+                box.append(lbl)
+                row.set_child(box)
+                self._sidebar_list.append(row)
+                self._nav_rows[pid] = row
+
+        sb_scroll = Gtk.ScrolledWindow()
+        sb_scroll.set_vexpand(True)
+        sb_scroll.set_child(self._sidebar_list)
+        sb_box.append(sb_scroll)
+        sb_toolbar.set_content(sb_box)
+
+        sb_page = Adw.NavigationPage(title=t("app_title"), child=sb_toolbar)
+        self._split.set_sidebar(sb_page)
+
+    def _build_content(self) -> None:
+        content_toolbar = Adw.ToolbarView()
+        self._content_header = Adw.HeaderBar()
+        self._content_title = Adw.WindowTitle(title=t("app_title"), subtitle="")
+        self._content_header.set_title_widget(self._content_title)
+        content_toolbar.add_top_bar(self._content_header)
+
+        content_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        self._redirect_banner = Adw.Banner()
+        self._redirect_banner.set_button_label(t("btn_open_store"))
+        self._redirect_banner.set_revealed(False)
+        self._redirect_target_store = "updates"
+        self._redirect_banner.connect("button-clicked", lambda _b: open_sadeem_store(self._redirect_target_store))
+        content_vbox.append(self._redirect_banner)
+
+        self._content_stack = Adw.ViewStack()
+        self._content_stack.set_vexpand(True)
+        content_vbox.append(self._content_stack)
+        content_toolbar.set_content(content_vbox)
+
+        # Build the 14 pages
+        self._appearance_page = AppearancePage(
+            signals=self._signals,
+            live_css_provider=self._live_css_provider,
+            on_toast=self.show_toast,
+            parent_window=self,
+        )
+        self._content_stack.add_named(self._appearance_page, "appearance")
+
+        self._desktop_page = DesktopPage(
+            signals=self._signals,
+            parent_window=self,
+            on_toast=self.show_toast,
+        )
+        self._bar_widgets = self._desktop_page._bar_widgets
+        self._content_stack.add_named(self._desktop_page, "desktop")
+
+        self._apps_page = AppsPage(
+            signals=self._signals,
+            parent_window=self,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._apps_page, "apps")
+
+        self._privacy_page = PrivacyPage(
+            signals=self._signals,
+            parent_window=self,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._privacy_page, "privacy")
+
+        self._system_page = SystemPage(
+            signals=self._signals,
+            parent_window=self,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._system_page, "system")
+
+        self._about_page = AboutPage(
+            parent_window=self,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._about_page, "about")
+
+        for grp_key, entries in SIDEBAR_SECTIONS:
+            for entry in entries:
+                pid = entry["id"]
+                if entry.get("gnome_panel"):
+                    placeholder = build_placeholder_page(
+                        tab_id=pid,
+                        icon_names=entry["icons"],
+                        title_key=entry["title_key"],
+                        desc_key=entry["desc_key"],
+                        gnome_panel=entry["gnome_panel"],
+                        on_toast=self.show_toast,
+                    )
+                    self._content_stack.add_named(placeholder, pid)
+
+        content_page = Adw.NavigationPage(title=t("app_title"), child=content_toolbar)
+        self._split.set_content(content_page)
+
+    def _show_store_redirect_banner(self, store_tab: str) -> None:
+        self._redirect_target_store = store_tab
+        msg_key = "store_redirect_drivers" if store_tab == "drivers" else "store_redirect_updates"
+        self._redirect_banner.set_title(f"{t('store_redirect_title')} — {t(msg_key)}")
+        self._redirect_banner.set_revealed(True)
+
+    def _on_sidebar_search_changed(self, entry: Gtk.SearchEntry, *_args: Any) -> None:
+        q = (entry.get_text() or "").strip().lower()
+        for hdr_row, entries in self._group_header_rows:
+            any_visible = False
+            for item in entries:
+                pid = item["id"]
+                row = self._nav_rows[pid]
+                haystack = " ".join([
+                    t(item["title_key"]),
+                    t(item["desc_key"]),
+                    item.get("keywords", ""),
+                    pid,
+                ]).lower()
+                matched = (not q) or (q in haystack)
+                row.set_visible(matched)
+                if matched:
+                    any_visible = True
+            hdr_row.set_visible(any_visible)
+
+    def _on_nav_row_selected(self, _lb: Gtk.ListBox, row: Optional[Gtk.ListBoxRow]) -> None:
+        if row is None:
+            return
+        pid = getattr(row, "_page_id", None)
+        if pid:
+            self._activate_page(pid)
+
+    def _activate_page(self, pid: str) -> None:
+        if pid in ("desktop", "bar", "menu"):
+            self._desktop_page.set_subtab(pid)
+            self._content_stack.set_visible_child_name("desktop")
+        elif pid in self._page_meta:
+            self._content_stack.set_visible_child_name(pid)
+        meta = self._page_meta.get(pid)
+        if meta:
+            self._content_title.set_title(t(meta["title_key"]))
+            self._content_title.set_subtitle(t(meta["desc_key"]))
+
+    def set_active_tab(self, tab_name: str) -> None:
+        """Select a tab programmatically (handles legacy aliases like 'colors')."""
+        norm = "appearance" if tab_name == "colors" else tab_name
+        if norm not in self._nav_rows:
+            norm = "appearance"
+        row = self._nav_rows[norm]
+        if self._sidebar_list.get_selected_row() is not row:
+            self._sidebar_list.select_row(row)
+        self._activate_page(norm)
+
+    # Helpers preserved for direct unit testing of Bar/Menu pages with test schemas
+    def build_bar_page(self, settings: Any = None) -> Adw.PreferencesPage:
+        page, widgets = build_bar_page(settings=settings, signals=self._signals, on_toast=self.show_toast)
+        self._bar_widgets = widgets
+        return page
+
+    def build_menu_page(self, settings: Any = None) -> Adw.PreferencesPage:
+        return build_menu_page(settings=settings, signals=self._signals, parent_window=self, on_toast=self.show_toast)
+
+
+# Alias for seamless compatibility with any external code/tests expecting SadeemSystemWindow
+SadeemSystemWindow = SadeemSettingsWindow
+
+
+class SadeemSettingsApp(Adw.Application):
+    """Application entrypoint managing CLI arguments and single-instance window activation."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            application_id=APP_ID,
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
+        self.window: Optional[SadeemSettingsWindow] = None
+
+    def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
+        args = command_line.get_arguments()
+        tab, redirect_store, autostart = parse_cli_details(args)
+
+        if autostart:
+            return 0
+
+        # If updates or drivers was requested via CLI, open Sadeem Store automatically
+        if redirect_store in ("updates", "drivers"):
+            opened = open_sadeem_store(redirect_store)
+            if opened and self.window is None:
+                # Store opened cleanly on cold CLI launch
+                return 0
+
+        setup_icon_theme()
+        try:
+            Gtk.Window.set_default_icon_name(APP_ID)
+        except Exception:
+            pass
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL if is_rtl() else Gtk.TextDirection.LTR)
+
+        if not self.window:
+            self.window = SadeemSettingsWindow(
+                self,
+                initial_tab=tab,
+                store_redirect=redirect_store,
+            )
+        else:
+            if redirect_store in ("updates", "drivers"):
+                self.window._show_store_redirect_banner(redirect_store)
+            else:
+                self.window.set_active_tab(tab)
+
+        self.window.present()
+        return 0
+
+
+def main() -> int:
+    if "--check-background" in sys.argv:
+        return int(run_background_update_check() or 0)
+    GLib.set_prgname(APP_ID)
+    app = SadeemSettingsApp()
+    return app.run(sys.argv)

@@ -1,0 +1,294 @@
+# -*- coding: utf-8 -*-
+"""Privacy & Security settings page: Screen Lock, Sensors, History/Trash cleanup, and Secure Boot."""
+
+from __future__ import annotations
+
+import os
+import threading
+from typing import Any, Callable, Optional
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk
+
+from backends.system_backend import clear_recent_files, empty_user_trash, get_secure_boot_state
+from i18n import t
+from utils import (
+    SignalRegistry,
+    bind_switch_row,
+    build_page_header,
+    gsettings_has_key,
+    open_gsettings,
+    present_alert,
+    safe_icon,
+)
+
+BLANK_DELAY_SECONDS = (60, 120, 300, 600, 900, 1800, 0)
+LOCK_DELAY_SECONDS = (0, 30, 60, 300)
+
+
+def _bind_uint_combo(
+    settings: Any,
+    key: str,
+    combo: Adw.ComboRow,
+    choices_sec: tuple[int, ...],
+    *,
+    signals: SignalRegistry,
+) -> None:
+    if not gsettings_has_key(settings, key):
+        combo.set_sensitive(False)
+        return
+    guard = {"busy": False}
+
+    def _from_gs(*_a: Any) -> None:
+        if guard["busy"]:
+            return
+        guard["busy"] = True
+        try:
+            cur = int(settings.get_uint(key))
+            idx = choices_sec.index(cur) if cur in choices_sec else 0
+            if int(combo.get_selected()) != idx:
+                combo.set_selected(idx)
+        finally:
+            guard["busy"] = False
+
+    def _from_ui(*_a: Any) -> None:
+        if guard["busy"]:
+            return
+        guard["busy"] = True
+        try:
+            idx = max(0, min(len(choices_sec) - 1, int(combo.get_selected())))
+            val = int(choices_sec[idx])
+            if int(settings.get_uint(key)) != val:
+                settings.set_uint(key, val)
+        finally:
+            guard["busy"] = False
+
+    _from_gs()
+    combo.connect("notify::selected", _from_ui)
+    signals.connect(settings, f"changed::{key}", _from_gs)
+
+
+class PrivacyPage(Gtk.ScrolledWindow):
+    """Privacy & Security controls page."""
+
+    def __init__(
+        self,
+        *,
+        signals: SignalRegistry,
+        parent_window: Optional[Gtk.Window] = None,
+        on_toast: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        super().__init__()
+        self.set_vexpand(True)
+        self.set_overlay_scrolling(False)
+        self._signals = signals
+        self._parent_window = parent_window
+        self._on_toast = on_toast
+
+        clamp = Adw.Clamp()
+        clamp.set_maximum_size(820)
+        clamp.set_tightening_threshold(560)
+        self.set_child(clamp)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root.set_valign(Gtk.Align.START)
+        root.set_margin_top(20)
+        root.set_margin_bottom(28)
+        root.set_margin_start(20)
+        root.set_margin_end(20)
+        clamp.set_child(root)
+
+        root.append(
+            build_page_header(
+                ["security-high-symbolic", "preferences-system-privacy-symbolic"],
+                t("privacy_banner_title"),
+                t("privacy_banner_desc"),
+            )
+        )
+
+        # 1. Screen Lock
+        lock_grp = Adw.PreferencesGroup(title=t("privacy_lock_grp"))
+        root.append(lock_grp)
+
+        session_gs = open_gsettings("org.gnome.desktop.session")
+        screen_gs = open_gsettings("org.gnome.desktop.screensaver")
+        notif_gs = open_gsettings("org.gnome.desktop.notifications")
+
+        blank_row = Adw.ComboRow(
+            title=t("privacy_blank_title"),
+            subtitle=t("privacy_blank_desc"),
+            model=Gtk.StringList.new([
+                t("privacy_blank_1m"),
+                t("privacy_blank_2m"),
+                t("privacy_blank_5m"),
+                t("privacy_blank_10m"),
+                t("privacy_blank_15m"),
+                t("privacy_blank_30m"),
+                t("privacy_blank_never"),
+            ]),
+        )
+        if session_gs is not None:
+            _bind_uint_combo(session_gs, "idle-delay", blank_row, BLANK_DELAY_SECONDS, signals=signals)
+        else:
+            blank_row.set_sensitive(False)
+        lock_grp.add(blank_row)
+
+        autolock_row = Adw.SwitchRow(title=t("privacy_autolock_title"), subtitle=t("privacy_autolock_desc"))
+        lock_delay_row = Adw.ComboRow(
+            title=t("privacy_lock_delay_title"),
+            subtitle=t("privacy_lock_delay_desc"),
+            model=Gtk.StringList.new([
+                t("privacy_lock_imm"),
+                t("privacy_lock_30s"),
+                t("privacy_lock_1m"),
+                t("privacy_lock_5m"),
+            ]),
+        )
+        if screen_gs is not None:
+            bind_switch_row(
+                screen_gs,
+                "lock-enabled",
+                autolock_row,
+                signals=signals,
+                on_sync=lambda active: lock_delay_row.set_sensitive(bool(active)),
+            )
+            _bind_uint_combo(screen_gs, "lock-delay", lock_delay_row, LOCK_DELAY_SECONDS, signals=signals)
+        else:
+            autolock_row.set_sensitive(False)
+            lock_delay_row.set_sensitive(False)
+        lock_grp.add(autolock_row)
+        lock_grp.add(lock_delay_row)
+
+        lock_notif_row = Adw.SwitchRow(title=t("apps_notif_lock_title"), subtitle=t("apps_notif_lock_desc"))
+        if notif_gs is not None:
+            bind_switch_row(notif_gs, "show-in-lock-screen", lock_notif_row, signals=signals)
+        else:
+            lock_notif_row.set_sensitive(False)
+        lock_grp.add(lock_notif_row)
+
+        # 2. Location, Camera & Microphone
+        sensors_grp = Adw.PreferencesGroup(title=t("privacy_sensors_grp"))
+        root.append(sensors_grp)
+        loc_gs = open_gsettings("org.gnome.system.location")
+        priv_gs = open_gsettings("org.gnome.desktop.privacy")
+
+        loc_row = Adw.SwitchRow(title=t("privacy_loc_title"), subtitle=t("privacy_loc_desc"))
+        if loc_gs is not None:
+            bind_switch_row(loc_gs, "enabled", loc_row, signals=signals)
+        else:
+            loc_row.set_sensitive(False)
+        sensors_grp.add(loc_row)
+
+        cam_row = Adw.SwitchRow(title=t("privacy_cam_title"), subtitle=t("privacy_cam_desc"))
+        mic_row = Adw.SwitchRow(title=t("privacy_mic_title"), subtitle=t("privacy_mic_desc"))
+        if priv_gs is not None:
+            bind_switch_row(priv_gs, "disable-camera", cam_row, inverted=True, signals=signals)
+            bind_switch_row(priv_gs, "disable-microphone", mic_row, inverted=True, signals=signals)
+        else:
+            cam_row.set_sensitive(False)
+            mic_row.set_sensitive(False)
+        sensors_grp.add(cam_row)
+        sensors_grp.add(mic_row)
+
+        # 3. File History & Trash
+        hist_grp = Adw.PreferencesGroup(title=t("privacy_history_grp"))
+        root.append(hist_grp)
+
+        recent_row = Adw.SwitchRow(title=t("privacy_recent_title"), subtitle=t("privacy_recent_desc"))
+        trash_auto_row = Adw.SwitchRow(title=t("privacy_auto_trash_title"))
+        temp_auto_row = Adw.SwitchRow(title=t("privacy_auto_temp_title"))
+        if priv_gs is not None:
+            bind_switch_row(priv_gs, "remember-recent-files", recent_row, signals=signals)
+            bind_switch_row(priv_gs, "remove-old-trash-files", trash_auto_row, signals=signals)
+            bind_switch_row(priv_gs, "remove-old-temp-files", temp_auto_row, signals=signals)
+        else:
+            recent_row.set_sensitive(False)
+            trash_auto_row.set_sensitive(False)
+            temp_auto_row.set_sensitive(False)
+        hist_grp.add(recent_row)
+        hist_grp.add(trash_auto_row)
+        hist_grp.add(temp_auto_row)
+
+        clean_row = Adw.ActionRow(title=t("privacy_history_grp"))
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_box.set_valign(Gtk.Align.CENTER)
+
+        btn_hist = Gtk.Button(label=t("privacy_clear_hist_btn"))
+        btn_hist.add_css_class("pill")
+        btn_hist.connect("clicked", self._on_clear_history)
+
+        btn_trash = Gtk.Button(label=t("privacy_empty_trash_btn"))
+        btn_trash.add_css_class("pill")
+        btn_trash.add_css_class("destructive-action")
+        btn_trash.connect("clicked", self._on_empty_trash)
+
+        btn_box.append(btn_hist)
+        btn_box.append(btn_trash)
+        clean_row.add_suffix(btn_box)
+        hist_grp.add(clean_row)
+
+        # 4. Device Security Summary
+        sec_grp = Adw.PreferencesGroup(title=t("privacy_sec_grp"))
+        root.append(sec_grp)
+
+        self._sb_row = Adw.ActionRow(title=t("privacy_sb_title"), subtitle="...")
+        self._sb_icon = Gtk.Image.new_from_icon_name(safe_icon(["security-high-symbolic"]))
+        self._sb_row.add_prefix(self._sb_icon)
+        sec_grp.add(self._sb_row)
+
+        sess_type = os.environ.get("XDG_SESSION_TYPE", "wayland").lower()
+        sess_row = Adw.ActionRow(
+            title=t("privacy_session_title"),
+            subtitle=t("privacy_session_wayland") if sess_type == "wayland" else sess_type.upper(),
+        )
+        sess_row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon(["emblem-ok-symbolic"])))
+        sec_grp.add(sess_row)
+
+        self._refresh_security_async()
+
+    def _notify(self, msg: str) -> None:
+        if self._on_toast is not None:
+            self._on_toast(msg)
+
+    def _on_clear_history(self, _btn: Gtk.Button) -> None:
+        clear_recent_files()
+        self._notify(t("privacy_hist_cleared"))
+
+    def _on_empty_trash(self, _btn: Gtk.Button) -> None:
+        def _do_empty() -> None:
+            empty_user_trash()
+            self._notify(t("privacy_trash_emptied"))
+
+        present_alert(
+            self._parent_window,
+            t("privacy_trash_confirm_title"),
+            t("privacy_trash_confirm_body"),
+            confirm_id="empty",
+            confirm_label=t("privacy_empty_trash_btn"),
+            cancel_label=t("btn_cancel"),
+            appearance=Adw.ResponseAppearance.DESTRUCTIVE,
+            on_confirm=_do_empty,
+        )
+
+    def _refresh_security_async(self) -> None:
+        def _worker() -> None:
+            state = get_secure_boot_state()
+
+            def _apply() -> bool:
+                if state == "enabled":
+                    self._sb_row.set_subtitle(t("privacy_sb_enabled"))
+                    self._sb_icon.set_from_icon_name(safe_icon(["security-high-symbolic", "emblem-ok-symbolic"]))
+                elif state == "disabled":
+                    self._sb_row.set_subtitle(t("privacy_sb_disabled"))
+                    self._sb_icon.set_from_icon_name(safe_icon(["dialog-warning-symbolic"]))
+                else:
+                    self._sb_row.set_subtitle(t("privacy_sb_unknown"))
+                    self._sb_icon.set_from_icon_name(safe_icon(["dialog-information-symbolic"]))
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True).start()

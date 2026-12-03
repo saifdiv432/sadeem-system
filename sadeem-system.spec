@@ -1,7 +1,7 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:1.0.2}
+Version:        %{?pkg_version}%{!?pkg_version:1.1.0}
 Release:        1
-Summary:        Sadeem System — Unified Fedora Atomic Control Center (GTK4 + Libadwaita)
+Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
 URL:            https://github.com/saifdiv432/sadeem-system
 Source0:        %{name}-%{version}.tar.gz
@@ -15,30 +15,35 @@ Requires:       polkit
 Requires:       systemd
 Requires:       pciutils
 Requires:       hicolor-icon-theme
+Requires:       fontconfig
 Recommends:     rpm-ostree
+Recommends:     ostree
 Recommends:     flatpak
 Recommends:     distrobox
 Recommends:     podman
 
 %description
-Sadeem System (إعدادات ونظام سديم) is the unified GTK4 + Libadwaita system
-control center for Fedora Atomic systems (Silverblue GNOME and Kinoite KDE),
-providing rpm-ostree upgrades and rollback, accent theming, GPU driver detection,
-sadeem-box container controls, and dynamic Sadeem Bar / Sadeem Menu settings
-pages that gracefully hide or degrade when GNOME schemas are absent.
+Sadeem Settings (إعدادات سديم, packaged as sadeem-system / org.sadeem.System)
+is the modular GTK4 + Libadwaita settings center for Sadeem OS (Fedora 45 /
+GNOME 51.1 / Wayland), providing full appearance personalization, unified
+Sadeem Bar/Menu/Window management, autostart & Flatpak permissions, privacy &
+security controls, hardware info, and rpm-ostree atomic recovery.
 
 %prep
 %setup -q
 
 %build
-# Pure Python + GTK4/Libadwaita UI; no native compilation required.
+# Pure modular Python + GTK4/Libadwaita UI; no native compilation required.
 
 %install
 install -D -m 0755 usr/bin/sadeem-system %{buildroot}%{_bindir}/sadeem-system
+install -d -m 0755 %{buildroot}%{_datadir}/sadeem-system
+cp -a usr/share/sadeem-system/* %{buildroot}%{_datadir}/sadeem-system/
+find %{buildroot}%{_datadir}/sadeem-system -name '__pycache__' -exec rm -rf {} +
+
 install -D -m 0644 usr/share/applications/org.sadeem.System.desktop %{buildroot}%{_datadir}/applications/org.sadeem.System.desktop
 install -D -m 0644 usr/share/icons/hicolor/scalable/apps/sadeem-system.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/sadeem-system.svg
 ln -sfn sadeem-system.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.sadeem.System.svg
-install -D -m 0644 usr/share/sadeem-system/gpu-ids.json %{buildroot}%{_datadir}/sadeem-system/gpu-ids.json
 
 install -D -m 0644 etc/polkit-1/rules.d/49-sadeem-updater.rules %{buildroot}%{_sysconfdir}/polkit-1/rules.d/49-sadeem-updater.rules
 
@@ -46,6 +51,12 @@ install -D -m 0644 usr/lib/systemd/user/sadeem-updater-check.service %{buildroot
 install -D -m 0644 usr/lib/systemd/user/sadeem-updater-check.timer %{buildroot}%{_prefix}/lib/systemd/user/sadeem-updater-check.timer
 install -d -m 0755 %{buildroot}%{_prefix}/lib/systemd/user/timers.target.wants
 ln -sfn ../sadeem-updater-check.timer %{buildroot}%{_prefix}/lib/systemd/user/timers.target.wants/sadeem-updater-check.timer
+
+%post
+gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
+
+%postun
+gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 
 %files
 %license LICENSE
@@ -61,6 +72,11 @@ ln -sfn ../sadeem-updater-check.timer %{buildroot}%{_prefix}/lib/systemd/user/ti
 %{_prefix}/lib/systemd/user/timers.target.wants/sadeem-updater-check.timer
 
 %changelog
+* Thu Dec 03 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.1.0-1
+- Modular refactor into Sadeem Settings (إعدادات سديم) under usr/share/sadeem-system/ with thin launcher in usr/bin/sadeem-system
+- Remove legacy updates & drivers pages (now handled by sadeem-store) while preserving CLI --tab=updates/--tab=drivers redirection and Polkit 49-sadeem-updater.rules
+- Add full Appearance (dark/light, wallpapers, icon/cursor/shell/gtk3 themes, fonts, lock clock), unified Desktop (Bar/Menu width+height/Windows), Apps (defaults, autostart, notifications, Flatpak permissions), Privacy, and System/About + Atomic Recovery pages
+
 * Wed Dec 02 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.2-1
 - Wave 1 security and reliability fixes: native rpm-ostreed Polkit policy, safe notification invocation, MOK stdin password delivery, package name validation, and update lifecycle/timer fixes
 
