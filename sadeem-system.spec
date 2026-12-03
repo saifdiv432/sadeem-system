@@ -9,6 +9,7 @@ BuildArch:      noarch
 
 Requires:       python3
 Requires:       python3-gobject
+Requires:       python3-cairo
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       polkit
@@ -75,7 +76,7 @@ gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 * Thu Dec 03 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.1.0-1
 - Modular refactor into Sadeem Settings (إعدادات سديم) under usr/share/sadeem-system/ with thin launcher in usr/bin/sadeem-system
 - Remove legacy updates & drivers pages (now handled by sadeem-store) while preserving CLI --tab=updates/--tab=drivers redirection and Polkit 49-sadeem-updater.rules
-- Add full Appearance (dark/light, wallpapers, icon/cursor/shell/gtk3 themes, fonts, lock clock), unified Desktop (Bar/Menu width+height/Windows), Apps (defaults, autostart, notifications, Flatpak permissions), Privacy, and System/About + Atomic Recovery pages
+- Add full Connectivity & Hardware pages (Network, Bluetooth, Displays, Sound, Power, Devices), Cairo vector illustrations, searchable App Picker for Autostart, and complete Appearance/Desktop/Bar/Menu/Apps/Privacy/System/About pages
 
 * Wed Dec 02 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.0.2-1
 - Wave 1 security and reliability fixes: native rpm-ostreed Polkit policy, safe notification invocation, MOK stdin password delivery, package name validation, and update lifecycle/timer fixes

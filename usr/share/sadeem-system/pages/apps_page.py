@@ -10,7 +10,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
 
 from backends.apps_backend import (
     DEFAULT_APP_ROLES,
@@ -23,6 +23,7 @@ from backends.apps_backend import (
 )
 from backends.autostart_backend import (
     add_autostart_app,
+    add_autostart_from_app_info,
     list_autostart_entries,
     remove_user_autostart,
     set_autostart_enabled,
@@ -213,46 +214,131 @@ class AppsPage(Gtk.ScrolledWindow):
             self._autostart_rows.append(sw)
 
     def _open_add_autostart_dialog(self) -> None:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.set_margin_top(6)
+        dlg = Adw.Dialog() if hasattr(Adw, "Dialog") else None
+        if dlg is None:
+            self._open_legacy_add_autostart_dialog()
+            return
+
+        dlg.set_title(t("apps_autostart_picker_title"))
+        dlg.set_content_width(480)
+        dlg.set_content_height(560)
+
+        toolbar = Adw.ToolbarView()
+        hbar = Adw.HeaderBar()
+        toolbar.add_top_bar(hbar)
+
+        root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root_box.set_margin_top(12)
+        root_box.set_margin_bottom(14)
+        root_box.set_margin_start(14)
+        root_box.set_margin_end(14)
+
+        search_e = Gtk.SearchEntry()
+        search_e.set_placeholder_text(t("apps_autostart_search"))
+        root_box.append(search_e)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        listbox = Gtk.ListBox()
+        listbox.add_css_class("boxed-list")
+        listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        scroll.set_child(listbox)
+        root_box.append(scroll)
+
+        app_rows: list[tuple[Adw.ActionRow, str]] = []
+        apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]
+        apps.sort(key=lambda a: (a.get_display_name() or a.get_name() or "").lower())
+        for app_info in apps:
+            name = app_info.get_display_name() or app_info.get_name() or "?"
+            desc = app_info.get_description() or (app_info.get_id() or "")
+            row = Adw.ActionRow(title=name, subtitle=desc)
+            gicon = app_info.get_icon()
+            if gicon is not None:
+                img = Gtk.Image.new_from_gicon(gicon)
+            else:
+                img = Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+            img.set_pixel_size(28)
+            row.add_prefix(img)
+
+            btn_add = Gtk.Button(label=t("apps_autostart_add_row_btn"))
+            btn_add.add_css_class("pill")
+            btn_add.set_valign(Gtk.Align.CENTER)
+
+            def _pick(_b: Gtk.Button, ai: Gio.AppInfo = app_info) -> None:
+                try:
+                    add_autostart_from_app_info(ai)
+                    self._reload_autostart_list()
+                    self._notify(t("apps_autostart_added"))
+                    dlg.close()
+                except Exception as exc:
+                    self._notify(str(exc))
+
+            btn_add.connect("clicked", _pick)
+            row.add_suffix(btn_add)
+            listbox.append(row)
+            app_rows.append((row, f"{name} {desc} {app_info.get_id() or ''}".lower()))
+
+        def _filter(entry: Gtk.SearchEntry, *_a: Any) -> None:
+            q = (entry.get_text() or "").strip().lower()
+            for r, hay in app_rows:
+                r.set_visible((not q) or (q in hay))
+
+        search_e.connect("notify::text", _filter)
+
+        # Collapsed advanced section only for custom commands
+        adv_grp = Adw.PreferencesGroup()
+        adv_exp = Adw.ExpanderRow(title=t("apps_autostart_custom_exp"))
+        adv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        adv_box.set_margin_top(8)
+        adv_box.set_margin_bottom(8)
+        adv_box.set_margin_start(12)
+        adv_box.set_margin_end(12)
         name_e = Gtk.Entry(placeholder_text=t("apps_autostart_dlg_name"))
         cmd_e = Gtk.Entry(placeholder_text=t("apps_autostart_dlg_cmd"))
-        desc_e = Gtk.Entry(placeholder_text=t("apps_autostart_dlg_comment"))
-        box.append(name_e)
-        box.append(cmd_e)
-        box.append(desc_e)
+        btn_custom = Gtk.Button(label=t("btn_add"))
+        btn_custom.add_css_class("suggested-action")
+        btn_custom.add_css_class("pill")
 
-        def _handle(resp: str) -> None:
-            if resp != "add":
-                return
+        def _add_custom(_b: Gtk.Button) -> None:
             nm = name_e.get_text().strip()
             cm = cmd_e.get_text().strip()
             if not nm or not cm:
                 return
             try:
-                add_autostart_app(nm, cm, desc_e.get_text().strip())
+                add_autostart_app(nm, cm)
                 self._reload_autostart_list()
                 self._notify(t("apps_autostart_added"))
+                dlg.close()
             except Exception as exc:
                 self._notify(str(exc))
 
-        if hasattr(Adw, "AlertDialog"):
-            dlg = Adw.AlertDialog.new(t("apps_autostart_dlg_title"), "")
-            dlg.set_extra_child(box)
-            dlg.add_response("cancel", t("btn_cancel"))
-            dlg.add_response("add", t("btn_add"))
-            dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
-            dlg.set_default_response("add")
-            dlg.connect("response", lambda _d, r: _handle(r))
-            dlg.present(self._parent_window)
-        else:
-            dlg = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=t("apps_autostart_dlg_title"))
-            dlg.set_extra_child(box)
-            dlg.add_response("cancel", t("btn_cancel"))
-            dlg.add_response("add", t("btn_add"))
-            dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
-            dlg.connect("response", lambda _d, r: _handle(r))
-            dlg.present()
+        btn_custom.connect("clicked", _add_custom)
+        adv_box.append(name_e)
+        adv_box.append(cmd_e)
+        adv_box.append(btn_custom)
+        adv_row = Adw.PreferencesRow()
+        adv_row.set_child(adv_box)
+        adv_exp.add_row(adv_row)
+        adv_grp.add(adv_exp)
+        root_box.append(adv_grp)
+
+        toolbar.set_content(root_box)
+        dlg.set_child(toolbar)
+        dlg.present(self._parent_window)
+
+    def _open_legacy_add_autostart_dialog(self) -> None:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(6)
+        name_e = Gtk.Entry(placeholder_text=t("apps_autostart_dlg_name"))
+        cmd_e = Gtk.Entry(placeholder_text=t("apps_autostart_dlg_cmd"))
+        box.append(name_e)
+        box.append(cmd_e)
+        dlg = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=t("apps_autostart_picker_title"))
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", t("btn_cancel"))
+        dlg.add_response("add", t("btn_add"))
+        dlg.connect("response", lambda _d, r: (add_autostart_app(name_e.get_text().strip(), cmd_e.get_text().strip()), self._reload_autostart_list()) if r == "add" else None)
+        dlg.present()
 
     def _load_flatpaks_async(self) -> None:
         def _worker() -> None:

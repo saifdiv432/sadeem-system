@@ -18,9 +18,14 @@ from backends.theme_backend import PRESET_HEXES
 from i18n import LANG, is_rtl, t
 from pages.apps_page import AppsPage
 from pages.appearance_page import AppearancePage
-from pages.desktop_page import DesktopPage, build_bar_page, build_menu_page
-from pages.placeholder_page import build_placeholder_page
+from pages.bluetooth_page import BluetoothPage
+from pages.desktop_page import build_bar_page, build_menu_page, build_windows_page
+from pages.devices_page import DevicesPage
+from pages.display_page import DisplayPage
+from pages.network_page import NetworkPage
+from pages.power_page import PowerPage
 from pages.privacy_page import PrivacyPage
+from pages.sound_page import SoundPage
 from pages.system_page import AboutPage, SystemPage
 from utils import (
     SignalRegistry,
@@ -94,6 +99,20 @@ def _build_base_css() -> str:
     .sadeem-wall-thumb:hover {
         border-color: #7a1c33;
     }
+    .sadeem-visual-card {
+        border-radius: 12px;
+        padding: 10px 12px;
+        border: 2px solid alpha(currentColor, 0.14);
+        background-color: alpha(currentColor, 0.03);
+        transition: all 140ms ease;
+    }
+    .sadeem-visual-card:hover {
+        border-color: alpha(currentColor, 0.35);
+    }
+    .sadeem-visual-card.selected {
+        border: 2px solid #7a1c33;
+        background-color: rgba(122, 28, 51, 0.10);
+    }
     """
     for i, hex_code in enumerate(PRESET_HEXES):
         css += f"""
@@ -117,16 +136,14 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
                 "title_key": "nav_network",
                 "desc_key": "nav_network_desc",
                 "icons": ["network-wireless-symbolic", "network-workgroup-symbolic"],
-                "gnome_panel": "network",
-                "keywords": "network wifi internet ethernet vpn proxy شبكة واي فاي إنترنت سلكية",
+                "keywords": "network wifi internet ethernet vpn proxy dns hotspot شبكة واي فاي إنترنت سلكية",
             },
             {
                 "id": "bluetooth",
                 "title_key": "nav_bluetooth",
                 "desc_key": "nav_bluetooth_desc",
                 "icons": ["bluetooth-active-symbolic", "bluetooth-symbolic"],
-                "gnome_panel": "bluetooth",
-                "keywords": "bluetooth wireless audio devices بلوتوث لاسلكي سماعات اقتران",
+                "keywords": "bluetooth wireless audio devices pair بلوتوث لاسلكي سماعات اقتران",
             },
         ],
     ),
@@ -171,7 +188,6 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
                 "title_key": "nav_displays",
                 "desc_key": "nav_displays_desc",
                 "icons": ["video-display-symbolic", "preferences-desktop-display-symbolic"],
-                "gnome_panel": "display",
                 "keywords": "display monitor resolution scale refresh night light شاشات عرض دقة تحجيم معدل تحديث إضاءة ليلية",
             },
             {
@@ -179,24 +195,21 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
                 "title_key": "nav_sound",
                 "desc_key": "nav_sound_desc",
                 "icons": ["audio-speakers-symbolic", "audio-volume-high-symbolic"],
-                "gnome_panel": "sound",
-                "keywords": "sound audio speaker microphone volume alerts صوت سماعات ميكروفون تنبيهات",
+                "keywords": "sound audio speaker microphone volume alerts balance over-amplification صوت سماعات ميكروفون تنبيهات",
             },
             {
                 "id": "power",
                 "title_key": "nav_power",
                 "desc_key": "nav_power_desc",
                 "icons": ["battery-good-symbolic", "system-shutdown-symbolic"],
-                "gnome_panel": "power",
-                "keywords": "power battery suspend balanced performance طاقة بطارية توفير أداء",
+                "keywords": "power battery suspend balanced performance health cycles طاقة بطارية توفير أداء",
             },
             {
                 "id": "devices",
                 "title_key": "nav_devices",
                 "desc_key": "nav_devices_desc",
                 "icons": ["input-keyboard-symbolic", "input-mouse-symbolic"],
-                "gnome_panel": "keyboard",
-                "keywords": "keyboard mouse touchpad printers devices لوحة مفاتيح فأرة لوحة لمس طابعات أجهزة",
+                "keywords": "keyboard mouse touchpad printers devices shortcuts compose test لوحة مفاتيح فأرة لوحة لمس طابعات أجهزة",
             },
         ],
     ),
@@ -384,7 +397,20 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         content_vbox.append(self._content_stack)
         content_toolbar.set_content(content_vbox)
 
-        # Build the 14 pages
+        # Build all 14 real pages (zero placeholders, zero duplicate horizontal switchers)
+        self._network_page = NetworkPage(
+            signals=self._signals,
+            parent_window=self,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._network_page, "network")
+
+        self._bluetooth_page = BluetoothPage(
+            signals=self._signals,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._bluetooth_page, "bluetooth")
+
         self._appearance_page = AppearancePage(
             signals=self._signals,
             live_css_provider=self._live_css_provider,
@@ -393,13 +419,47 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         )
         self._content_stack.add_named(self._appearance_page, "appearance")
 
-        self._desktop_page = DesktopPage(
+        self._windows_page = build_windows_page(signals=self._signals)
+        self._content_stack.add_named(self._windows_page, "desktop")
+
+        bar_page, self._bar_widgets = build_bar_page(
+            signals=self._signals,
+            on_toast=self.show_toast,
+        )
+        self._bar_page = bar_page
+        self._content_stack.add_named(self._bar_page, "bar")
+
+        self._menu_page = build_menu_page(
             signals=self._signals,
             parent_window=self,
             on_toast=self.show_toast,
         )
-        self._bar_widgets = self._desktop_page._bar_widgets
-        self._content_stack.add_named(self._desktop_page, "desktop")
+        self._content_stack.add_named(self._menu_page, "menu")
+
+        self._display_page = DisplayPage(
+            signals=self._signals,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._display_page, "displays")
+
+        self._sound_page = SoundPage(
+            signals=self._signals,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._sound_page, "sound")
+
+        self._power_page = PowerPage(
+            signals=self._signals,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._power_page, "power")
+
+        self._devices_page = DevicesPage(
+            signals=self._signals,
+            parent_window=self,
+            on_toast=self.show_toast,
+        )
+        self._content_stack.add_named(self._devices_page, "devices")
 
         self._apps_page = AppsPage(
             signals=self._signals,
@@ -427,20 +487,6 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
             on_toast=self.show_toast,
         )
         self._content_stack.add_named(self._about_page, "about")
-
-        for grp_key, entries in SIDEBAR_SECTIONS:
-            for entry in entries:
-                pid = entry["id"]
-                if entry.get("gnome_panel"):
-                    placeholder = build_placeholder_page(
-                        tab_id=pid,
-                        icon_names=entry["icons"],
-                        title_key=entry["title_key"],
-                        desc_key=entry["desc_key"],
-                        gnome_panel=entry["gnome_panel"],
-                        on_toast=self.show_toast,
-                    )
-                    self._content_stack.add_named(placeholder, pid)
 
         content_page = Adw.NavigationPage(title=t("app_title"), child=content_toolbar)
         self._split.set_content(content_page)
@@ -478,10 +524,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
             self._activate_page(pid)
 
     def _activate_page(self, pid: str) -> None:
-        if pid in ("desktop", "bar", "menu"):
-            self._desktop_page.set_subtab(pid)
-            self._content_stack.set_visible_child_name("desktop")
-        elif pid in self._page_meta:
+        if pid in self._page_meta:
             self._content_stack.set_visible_child_name(pid)
         meta = self._page_meta.get(pid)
         if meta:

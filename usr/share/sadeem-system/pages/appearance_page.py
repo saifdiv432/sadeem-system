@@ -29,12 +29,14 @@ from backends.theme_backend import (
     write_theme_files,
 )
 from i18n import t
+from illustrations import build_visual_option_button
 from utils import (
     SignalRegistry,
     bind_string_combo_row,
     bind_switch_row,
     build_page_header,
     gsettings_has_key,
+    launch_detached,
     open_gsettings,
     safe_icon,
 )
@@ -139,33 +141,50 @@ class AppearancePage(Gtk.ScrolledWindow):
 
         iface_gs = open_gsettings("org.gnome.desktop.interface")
 
-        # 1. Dark / Light Style Mode
-        style_grp = Adw.PreferencesGroup(title=t("app_style_grp"))
+        # 1. Dark / Light Visual Style Cards
+        style_grp = Adw.PreferencesGroup(title=t("app_style_grp"), description=t("app_style_desc"))
         root.append(style_grp)
-        style_row = Adw.ComboRow(
-            title=t("app_style_title"),
-            subtitle=t("app_style_desc"),
-            model=Gtk.StringList.new([t("app_style_dark"), t("app_style_light")]),
-        )
-        if iface_gs is not None and gsettings_has_key(iface_gs, "color-scheme"):
-            def _sync_style_mgr(val: str) -> None:
-                sm = Adw.StyleManager.get_default()
-                if sm is not None:
-                    sm.set_color_scheme(
-                        Adw.ColorScheme.FORCE_DARK if val == "prefer-dark" else Adw.ColorScheme.FORCE_LIGHT
-                    )
 
-            bind_string_combo_row(
-                iface_gs,
-                "color-scheme",
-                style_row,
-                ("prefer-dark", "default"),
-                signals=signals,
-                on_sync=_sync_style_mgr,
-            )
+        style_cards_row = Adw.ActionRow()
+        style_cards_row.set_activatable(False)
+        cards_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True)
+        cards_box.set_margin_top(6)
+        cards_box.set_margin_bottom(6)
+        cards_box.set_hexpand(True)
+
+        def _set_scheme(val: str) -> None:
+            if iface_gs is not None and gsettings_has_key(iface_gs, "color-scheme"):
+                if iface_gs.get_string("color-scheme") != val:
+                    iface_gs.set_string("color-scheme", val)
+            _sync_scheme_ui()
+
+        btn_dark, art_dark = build_visual_option_button("theme_dark", t("app_style_dark"), lambda: _set_scheme("prefer-dark"))
+        btn_light, art_light = build_visual_option_button("theme_light", t("app_style_light"), lambda: _set_scheme("default"))
+        cards_box.append(btn_dark)
+        cards_box.append(btn_light)
+        style_cards_row.set_child(cards_box)
+        style_grp.add(style_cards_row)
+        self._style_arts = (art_dark, art_light)
+
+        def _sync_scheme_ui(*_a: Any) -> None:
+            cur = iface_gs.get_string("color-scheme") if (iface_gs is not None and gsettings_has_key(iface_gs, "color-scheme")) else "prefer-dark"
+            is_dark = cur == "prefer-dark"
+            sm = Adw.StyleManager.get_default()
+            if sm is not None:
+                sm.set_color_scheme(Adw.ColorScheme.FORCE_DARK if is_dark else Adw.ColorScheme.FORCE_LIGHT)
+            if is_dark:
+                btn_dark.add_css_class("selected")
+                btn_light.remove_css_class("selected")
+            else:
+                btn_light.add_css_class("selected")
+                btn_dark.remove_css_class("selected")
+
+        _sync_scheme_ui()
+        if iface_gs is not None and gsettings_has_key(iface_gs, "color-scheme"):
+            signals.connect(iface_gs, "changed::color-scheme", _sync_scheme_ui)
         else:
-            style_row.set_sensitive(False)
-        style_grp.add(style_row)
+            btn_dark.set_sensitive(False)
+            btn_light.set_sensitive(False)
 
         # 2. Accent Colors + Custom Picker + Live Preview
         preset_group = Adw.PreferencesGroup(title=t("colors_presets_title"))
@@ -297,13 +316,32 @@ class AppearancePage(Gtk.ScrolledWindow):
         tweaks_grp.add(fonts_exp)
         self._build_font_selectors(fonts_exp, iface_gs)
 
-        # 6. Lock Screen & Adwaita Lock Clock
-        lock_exp = Adw.ExpanderRow(
-            title=t("lockclock_exp_title"),
-            subtitle=t("lockclock_exp_desc"),
+        # 6. Lock Screen & Adwaita Lock Clock Card
+        lock_grp = Adw.PreferencesGroup(title=t("lockclock_card_title"), description=t("lockclock_card_desc"))
+        root.append(lock_grp)
+
+        lc_gs = open_gsettings("org.gnome.shell.extensions.adwaita-lock-clock")
+        if lc_gs is not None and gsettings_has_key(lc_gs, "show-clock"):
+            lc_enable_row = Adw.SwitchRow(title=t("lockclock_show_title"))
+            bind_switch_row(lc_gs, "show-clock", lc_enable_row, signals=self._signals)
+            lock_grp.add(lc_enable_row)
+
+        lc_prefs_row = Adw.ActionRow(
+            title=t("lockclock_card_title"),
+            subtitle=t("lockclock_card_desc"),
         )
-        tweaks_grp.add(lock_exp)
-        self._build_lockclock_selectors(lock_exp)
+        btn_lc = Gtk.Button(label=t("lockclock_open_prefs_btn"))
+        btn_lc.add_css_class("suggested-action")
+        btn_lc.add_css_class("pill")
+        btn_lc.set_valign(Gtk.Align.CENTER)
+
+        def _open_lc_prefs(_b: Gtk.Button) -> None:
+            if not launch_detached(["gnome-extensions", "prefs", "adwaita-lock-clock@saifeldin.osama"]):
+                self._notify(t("lockclock_prefs_missing"))
+
+        btn_lc.connect("clicked", _open_lc_prefs)
+        lc_prefs_row.add_suffix(btn_lc)
+        lock_grp.add(lc_prefs_row)
 
     def _notify(self, msg: str) -> None:
         if self._on_toast is not None:
@@ -488,29 +526,3 @@ class AppearancePage(Gtk.ScrolledWindow):
             )
             bind_string_combo_row(iface_gs, "font-hinting", hint_row, ("none", "slight", "medium", "full"), signals=self._signals)
             exp.add_row(hint_row)
-
-    def _build_lockclock_selectors(self, exp: Adw.ExpanderRow) -> None:
-        lc_gs = open_gsettings("org.gnome.shell.extensions.adwaita-lock-clock")
-        if lc_gs is None:
-            na = Adw.ActionRow(title=t("lockclock_missing"))
-            na.set_sensitive(False)
-            exp.add_row(na)
-            return
-        for key, title_k in (
-            ("show-clock", "lockclock_show_title"),
-            ("clock-format-24h", "lockclock_24h_title"),
-            ("show-seconds", "lockclock_sec_title"),
-            ("show-rectangle", "lockclock_rect_title"),
-            ("show-weather", "lockclock_weather_title"),
-            ("show-secondary-date", "lockclock_secondary_title"),
-        ):
-            sw = Adw.SwitchRow(title=t(title_k))
-            bind_switch_row(lc_gs, key, sw, signals=self._signals)
-            exp.add_row(sw)
-
-        if gsettings_has_key(lc_gs, "ui-scale"):
-            adj = Gtk.Adjustment(value=100, lower=75, upper=135, step_increment=5, page_increment=10)
-            sc = Adw.SpinRow(title=t("lockclock_scale_title"), adjustment=adj, climb_rate=5, digits=0)
-            from utils import bind_spin_row
-            bind_spin_row(lc_gs, "ui-scale", sc, 75, 135, signals=self._signals)
-            exp.add_row(sc)

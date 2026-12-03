@@ -112,17 +112,23 @@ def run_command(
     *,
     timeout: int = 15,
     runner: Optional[Callable[..., Any]] = None,
+    env_c: bool = False,
 ) -> subprocess.CompletedProcess:
     """Execute a subprocess safely with DEVNULL stdin and drained captured output."""
     run_fn = runner or subprocess.run
-    return run_fn(
-        list(cmd),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "capture_output": True,
+        "text": True,
+        "timeout": timeout,
+        "check": False,
+    }
+    if env_c:
+        env = os.environ.copy()
+        env["LC_ALL"] = "C"
+        env["LANG"] = "C"
+        kwargs["env"] = env
+    return run_fn(list(cmd), **kwargs)
 
 
 def launch_detached(cmd: list[str]) -> bool:

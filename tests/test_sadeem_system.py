@@ -41,6 +41,7 @@ from backends.apps_backend import (  # noqa: E402
 )
 from backends.autostart_backend import (  # noqa: E402
     add_autostart_app,
+    is_system_autostart_agent,
     list_autostart_entries,
     remove_user_autostart,
     set_autostart_enabled,
@@ -51,6 +52,26 @@ from backends.background_updater import (  # noqa: E402
     run_command_with_network_retry,
     send_desktop_notification,
     wait_for_network_recovery,
+)
+from backends.bluetooth_backend import (  # noqa: E402
+    parse_bluetoothctl_devices,
+    parse_bluetoothctl_info,
+    validate_mac_address,
+)
+from backends.display_backend import parse_display_state  # noqa: E402
+from backends.input_backend import parse_lpstat_printers  # noqa: E402
+from backends.network_backend import (  # noqa: E402
+    DNS_PRESETS,
+    apply_dns_preset,
+    parse_nmcli_ethernet_devices,
+    parse_nmcli_saved_connections,
+    parse_nmcli_wifi_list,
+)
+from backends.power_backend import parse_upower_devices, read_battery_health  # noqa: E402
+from backends.sound_backend import (  # noqa: E402
+    parse_pactl_devices,
+    parse_pactl_sink_inputs,
+    set_sink_volume_and_balance,
 )
 from backends.system_backend import (  # noqa: E402
     clear_recent_files,
@@ -90,23 +111,42 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             "usr/share/sadeem-system/__init__.py",
             "usr/share/sadeem-system/app.py",
             "usr/share/sadeem-system/i18n.py",
+            "usr/share/sadeem-system/illustrations.py",
             "usr/share/sadeem-system/utils.py",
             "usr/share/sadeem-system/backends/__init__.py",
             "usr/share/sadeem-system/backends/theme_backend.py",
             "usr/share/sadeem-system/backends/autostart_backend.py",
             "usr/share/sadeem-system/backends/apps_backend.py",
+            "usr/share/sadeem-system/backends/network_backend.py",
+            "usr/share/sadeem-system/backends/bluetooth_backend.py",
+            "usr/share/sadeem-system/backends/display_backend.py",
+            "usr/share/sadeem-system/backends/sound_backend.py",
+            "usr/share/sadeem-system/backends/power_backend.py",
+            "usr/share/sadeem-system/backends/input_backend.py",
             "usr/share/sadeem-system/backends/system_backend.py",
             "usr/share/sadeem-system/backends/background_updater.py",
             "usr/share/sadeem-system/pages/__init__.py",
+            "usr/share/sadeem-system/pages/network_page.py",
+            "usr/share/sadeem-system/pages/bluetooth_page.py",
             "usr/share/sadeem-system/pages/appearance_page.py",
             "usr/share/sadeem-system/pages/desktop_page.py",
+            "usr/share/sadeem-system/pages/display_page.py",
+            "usr/share/sadeem-system/pages/sound_page.py",
+            "usr/share/sadeem-system/pages/power_page.py",
+            "usr/share/sadeem-system/pages/devices_page.py",
             "usr/share/sadeem-system/pages/apps_page.py",
             "usr/share/sadeem-system/pages/privacy_page.py",
             "usr/share/sadeem-system/pages/system_page.py",
-            "usr/share/sadeem-system/pages/placeholder_page.py",
         )
         for rel in expected_rel:
             self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, rel)), f"Missing modular file: {rel}")
+
+        self.assertFalse(
+            os.path.exists(os.path.join(REPO_ROOT, "usr/share/sadeem-system/pages/placeholder_page.py")),
+            "placeholder_page.py must be removed once all 14 pages are real modules",
+        )
+        with open(os.path.join(REPO_ROOT, "usr/share/sadeem-system/pages/desktop_page.py"), "r", encoding="utf-8") as f:
+            self.assertNotIn("ViewSwitcher", f.read(), "desktop_page.py must not render duplicate ViewSwitcher tabs")
 
         with open(BIN_PATH, "r", encoding="utf-8") as f:
             launcher_lines = f.read().splitlines()
@@ -231,6 +271,20 @@ class TestCLII18nAndBackends(unittest.TestCase):
             with self.assertRaises(ValueError):
                 set_autostart_enabled("../evil.desktop", True, user_dir=user_dir, system_dir=sys_dir)
 
+            # Verify system daemon filtering excludes internal OS agents while keeping real user apps
+            atomic_write_text(
+                os.path.join(sys_dir, "at-spi-dbus-bus.desktop"),
+                "[Desktop Entry]\nType=Application\nName=AT-SPI\nExec=/usr/libexec/at-spi-bus-launcher\nX-GNOME-Autostart-Phase=Initialization\nNoDisplay=true\n",
+            )
+            atomic_write_text(
+                os.path.join(sys_dir, "geoclue-demo-agent.desktop"),
+                "[Desktop Entry]\nType=Application\nName=GeoClue\nExec=/usr/libexec/geoclue-2.0/demos/agent\n",
+            )
+            filtered = list_autostart_entries(user_dir=user_dir, system_dir=sys_dir)
+            self.assertEqual([e["filename"] for e in filtered], ["demo-sys.desktop"])
+            self.assertTrue(is_system_autostart_agent("xdg-user-dirs.desktop", {"exec": "/usr/bin/xdg-user-dirs-update"}))
+            self.assertFalse(is_system_autostart_agent("at-spi-dbus-bus.desktop", {"nodisplay": True}, is_user_dir=True))
+
     def test_flatpak_permissions_parser_and_override_cmd(self):
         sample = (
             "[Context]\n"
@@ -338,6 +392,96 @@ class TestCLII18nAndBackends(unittest.TestCase):
             send_desktop_notification("Hi", "Body")
             pm.assert_called_once()
 
+    def test_phase2_connectivity_and_hardware_backends(self):
+        # Network backend parsers + DNS preset command
+        wifi_out = "*:Home\\:WiFi:82:WPA2:yes\n :Cafe:45::no\n :--:10:WPA2:no\n"
+        nets = parse_nmcli_wifi_list(wifi_out)
+        self.assertEqual(len(nets), 2)
+        self.assertEqual(nets[0]["ssid"], "Home:WiFi")
+        self.assertTrue(nets[0]["in_use"])
+        self.assertEqual(nets[1]["security"], "")
+
+        saved = parse_nmcli_saved_connections("Home:uuid-1:802-11-wireless:yes:yes\nEth:uuid-2:802-3-ethernet:yes:no\n")
+        self.assertEqual([s["uuid"] for s in saved], ["uuid-1"])
+        eths = parse_nmcli_ethernet_devices("enp3s0:ethernet:connected:Wired 1\nwlan0:wifi:connected:Home\n")
+        self.assertEqual(eths, [{"device": "enp3s0", "state": "connected", "connection": "Wired 1"}])
+
+        recorded_cmds = []
+
+        def _nm_runner(cmd, **_kw):
+            recorded_cmds.append(list(cmd))
+            if cmd[:4] == ["nmcli", "-t", "-f", "UUID,TYPE"]:
+                return SimpleNamespace(returncode=0, stdout="uuid-1:802-11-wireless\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        self.assertTrue(apply_dns_preset("cloudflare", runner=_nm_runner))
+        self.assertIn(["nmcli", "connection", "modify", "uuid-1", "ipv4.dns", DNS_PRESETS["cloudflare"], "ipv4.ignore-auto-dns", "yes"], recorded_cmds)
+
+        # Bluetooth backend
+        self.assertEqual(validate_mac_address("aa:bb:cc:dd:ee:ff"), "AA:BB:CC:DD:EE:FF")
+        with self.assertRaises(ValueError):
+            validate_mac_address("not-a-mac")
+        devs = parse_bluetoothctl_devices("Device 11:22:33:44:55:66 Sony WH-1000XM5\n")
+        self.assertEqual(devs[0]["mac"], "11:22:33:44:55:66")
+        info = parse_bluetoothctl_info("Paired: yes\nTrusted: yes\nConnected: yes\nIcon: audio-headphones\n")
+        self.assertTrue(info["connected"])
+        self.assertTrue(info["paired"])
+        self.assertEqual(info["icon"], "audio-headphones-symbolic")
+
+        # Display backend
+        st = parse_display_state((
+            42,
+            [(("eDP-1", "AUO", "0x1234", "0"), [("1920x1080@60.000", 1920, 1080, 60.0, 1.0, (1.0, 1.25), {"is-current": True})], {"display-name": "Built-in Display"})],
+            [(0, 0, 1.25, 0, True, [("eDP-1", "AUO", "0x1234", "0")], {})],
+        ))
+        self.assertEqual(st["serial"], 42)
+        self.assertEqual(st["monitors"][0]["scale"], 1.25)
+
+        # Sound backend
+        pactl_out = (
+            "Sink #0\n\tName: alsa_out\n\tDescription: Speakers\n\tMute: no\n"
+            "\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 32768 /  50% / -18.06 dB\n"
+        )
+        sinks = parse_pactl_devices(pactl_out)
+        self.assertEqual(sinks[0]["name"], "alsa_out")
+        self.assertEqual(sinks[0]["volume"], 100)
+        self.assertLess(sinks[0]["balance"], 0.0)
+        sink_inputs = parse_pactl_sink_inputs(
+            "Sink Input #14\n\tVolume: front-left: 49152 / 75% / -7.5 dB\n\tapplication.name = \"Firefox\"\n\tapplication.icon_name = \"firefox\"\n"
+        )
+        self.assertEqual(sink_inputs[0]["name"], "Firefox")
+        self.assertEqual(sink_inputs[0]["volume"], 75)
+        self.assertTrue(set_sink_volume_and_balance("alsa_out", 80, 0.0, runner=lambda c, **_k: SimpleNamespace(returncode=0)))
+
+        # Power & Input backends
+        with tempfile.TemporaryDirectory() as tmp:
+            bat = os.path.join(tmp, "BAT1")
+            os.makedirs(bat)
+            atomic_write_text(os.path.join(bat, "type"), "Battery\n")
+            atomic_write_text(os.path.join(bat, "capacity"), "84\n")
+            atomic_write_text(os.path.join(bat, "status"), "Discharging\n")
+            atomic_write_text(os.path.join(bat, "cycle_count"), "120\n")
+            atomic_write_text(os.path.join(bat, "charge_full"), "4500000\n")
+            atomic_write_text(os.path.join(bat, "charge_full_design"), "5000000\n")
+            atomic_write_text(os.path.join(bat, "charge_control_end_threshold"), "80\n")
+            binfo = read_battery_health(tmp)
+            self.assertIsNotNone(binfo)
+            self.assertEqual(binfo["capacity"], 84)
+            self.assertEqual(binfo["health_pct"], 90.0)
+            self.assertEqual(binfo["cycles"], 120)
+            self.assertTrue(binfo["supports_threshold"])
+            self.assertEqual(binfo["threshold_val"], 80)
+
+        aux = parse_upower_devices(
+            "Device: /org/freedesktop/UPower/devices/mouse_hid\n"
+            "  mouse\n  model: MX Master 3S\n  percentage: 65%\n  state: discharging\n"
+        )
+        self.assertEqual(aux[0]["name"], "MX Master 3S")
+        self.assertEqual(aux[0]["percentage"], "65%")
+
+        printers = parse_lpstat_printers("printer HP_LaserJet is idle. enabled since...\n", "system default destination: HP_LaserJet\n")
+        self.assertEqual(printers, [{"name": "HP_LaserJet", "is_default": True, "status": "is idle. enabled since"}])
+
 
 class TestGtk4SettingsWindowAndPages(unittest.TestCase):
     def test_kde_fallback_when_schemas_absent(self):
@@ -385,11 +529,10 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
             win = SadeemSettingsWindow(app, initial_tab="appearance")
             try:
                 self.assertEqual(len(win._nav_rows), 14)
-                win.set_active_tab("menu")
-                self.assertEqual(win._desktop_page._stack.get_visible_child_name(), "menu")
-                win.set_active_tab("desktop")
-                self.assertEqual(win._desktop_page._stack.get_visible_child_name(), "windows")
-                win.set_active_tab("privacy")
+                self.assertFalse(hasattr(win, "_desktop_page"))
+                for pid in ALL_SIDEBAR_TABS:
+                    win.set_active_tab(pid)
+                    self.assertEqual(win._content_stack.get_visible_child_name(), pid)
 
                 # Sidebar instant search test
                 win._search_entry.set_text("rollback")

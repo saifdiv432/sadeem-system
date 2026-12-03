@@ -13,6 +13,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from i18n import t
+from illustrations import build_illustration_widget, build_visual_option_button
 from utils import (
     SADEEM_BAR_RESET_KEYS,
     SignalRegistry,
@@ -761,11 +762,12 @@ def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:
         dbl_row.set_sensitive(False)
     grp_tb.add(dbl_row)
 
-    # 2. Multitasking & Workspaces
+    # 2. Multitasking & Visual Cards
     grp_mt = Adw.PreferencesGroup(title=t("win_grp_multitasking"))
     page.add(grp_mt)
 
     hc_row = Adw.SwitchRow(title=t("win_hotcorner_title"), subtitle=t("win_hotcorner_desc"))
+    hc_row.add_prefix(build_illustration_widget("hot_corner", width=88, height=52))
     if iface_gs is not None:
         bind_switch_row(iface_gs, "enable-hot-corners", hc_row, signals=signals)
     else:
@@ -773,6 +775,7 @@ def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:
     grp_mt.add(hc_row)
 
     tile_row = Adw.SwitchRow(title=t("win_tiling_title"), subtitle=t("win_tiling_desc"))
+    tile_row.add_prefix(build_illustration_widget("edge_tiling", width=88, height=52))
     if mutter_gs is not None:
         bind_switch_row(mutter_gs, "edge-tiling", tile_row, signals=signals)
     else:
@@ -805,83 +808,41 @@ def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:
     grp_mt.add(dyn_ws_row)
     grp_mt.add(num_ws_row)
 
-    ws_mon_row = Adw.ComboRow(
-        title=t("win_ws_monitors_title"),
-        subtitle=t("win_ws_monitors_desc"),
-        model=Gtk.StringList.new([t("win_ws_primary_only"), t("win_ws_all_displays")]),
-    )
+    grp_ws_mon = Adw.PreferencesGroup(title=t("win_ws_monitors_title"), description=t("win_ws_monitors_desc"))
+    page.add(grp_ws_mon)
+    ws_mon_cards_row = Adw.ActionRow()
+    ws_mon_cards_row.set_activatable(False)
+    ws_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True)
+    ws_box.set_margin_top(6)
+    ws_box.set_margin_bottom(6)
+
+    def _set_ws_only_primary(only_prim: bool) -> None:
+        if mutter_gs is not None and gsettings_has_key(mutter_gs, "workspaces-only-on-primary"):
+            if bool(mutter_gs.get_boolean("workspaces-only-on-primary")) != only_prim:
+                mutter_gs.set_boolean("workspaces-only-on-primary", only_prim)
+        _sync_ws_mon_cards()
+
+    btn_prim, _ = build_visual_option_button("ws_primary", t("win_ws_primary_only"), lambda: _set_ws_only_primary(True))
+    btn_all, _ = build_visual_option_button("ws_all", t("win_ws_all_displays"), lambda: _set_ws_only_primary(False))
+    ws_box.append(btn_prim)
+    ws_box.append(btn_all)
+    ws_mon_cards_row.set_child(ws_box)
+    grp_ws_mon.add(ws_mon_cards_row)
+
+    def _sync_ws_mon_cards(*_a: Any) -> None:
+        only_prim = bool(mutter_gs.get_boolean("workspaces-only-on-primary")) if (mutter_gs is not None and gsettings_has_key(mutter_gs, "workspaces-only-on-primary")) else True
+        if only_prim:
+            btn_prim.add_css_class("selected")
+            btn_all.remove_css_class("selected")
+        else:
+            btn_all.add_css_class("selected")
+            btn_prim.remove_css_class("selected")
+
+    _sync_ws_mon_cards()
     if mutter_gs is not None and gsettings_has_key(mutter_gs, "workspaces-only-on-primary"):
-        guard_ws = {"busy": False}
-
-        def _sync_mon(*_a: Any) -> None:
-            if guard_ws["busy"]:
-                return
-            guard_ws["busy"] = True
-            try:
-                only_prim = bool(mutter_gs.get_boolean("workspaces-only-on-primary"))
-                ws_mon_row.set_selected(0 if only_prim else 1)
-            finally:
-                guard_ws["busy"] = False
-
-        def _on_mon(*_a: Any) -> None:
-            if guard_ws["busy"]:
-                return
-            guard_ws["busy"] = True
-            try:
-                want_prim = int(ws_mon_row.get_selected()) == 0
-                if bool(mutter_gs.get_boolean("workspaces-only-on-primary")) != want_prim:
-                    mutter_gs.set_boolean("workspaces-only-on-primary", want_prim)
-            finally:
-                guard_ws["busy"] = False
-
-        _sync_mon()
-        ws_mon_row.connect("notify::selected", _on_mon)
-        signals.connect(mutter_gs, "changed::workspaces-only-on-primary", _sync_mon)
+        signals.connect(mutter_gs, "changed::workspaces-only-on-primary", _sync_ws_mon_cards)
     else:
-        ws_mon_row.set_sensitive(False)
-    grp_mt.add(ws_mon_row)
+        btn_prim.set_sensitive(False)
+        btn_all.set_sensitive(False)
 
     return page
-
-
-class DesktopPage(Gtk.Box):
-    """Unified Desktop & Windows view hosting Bar, Menu, and Windows tabs."""
-
-    def __init__(
-        self,
-        *,
-        signals: SignalRegistry,
-        parent_window: Optional[Gtk.Window] = None,
-        on_toast: Optional[Callable[[str], None]] = None,
-    ) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.set_vexpand(True)
-
-        self._stack = Adw.ViewStack()
-        self._stack.set_vexpand(True)
-
-        bar_page, self._bar_widgets = build_bar_page(signals=signals, on_toast=on_toast)
-        menu_page = build_menu_page(signals=signals, parent_window=parent_window, on_toast=on_toast)
-        win_page = build_windows_page(signals=signals)
-
-        sp_bar = self._stack.add_titled(bar_page, "bar", t("desktop_tab_bar"))
-        sp_bar.set_icon_name(safe_icon(["view-continuous-symbolic"]))
-        sp_menu = self._stack.add_titled(menu_page, "menu", t("desktop_tab_menu"))
-        sp_menu.set_icon_name(safe_icon(["view-app-grid-symbolic"]))
-        sp_win = self._stack.add_titled(win_page, "windows", t("desktop_tab_windows"))
-        sp_win.set_icon_name(safe_icon(["preferences-system-windows-symbolic"]))
-
-        switcher = Adw.ViewSwitcher()
-        switcher.set_stack(self._stack)
-        switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
-        switcher.set_halign(Gtk.Align.CENTER)
-        switcher.set_margin_top(10)
-        switcher.set_margin_bottom(4)
-
-        self.append(switcher)
-        self.append(self._stack)
-
-    def set_subtab(self, name: str) -> None:
-        target = "windows" if name in ("desktop", "windows") else name
-        if target in ("bar", "menu", "windows"):
-            self._stack.set_visible_child_name(target)
