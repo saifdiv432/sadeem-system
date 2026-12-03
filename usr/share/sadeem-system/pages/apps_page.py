@@ -38,6 +38,7 @@ from utils import (
     open_gsettings,
     open_sadeem_store,
     safe_icon,
+    submit_bg,
 )
 
 
@@ -155,16 +156,25 @@ class AppsPage(Gtk.ScrolledWindow):
         notif_grp.add(lock_notif_row)
 
         app_notif_exp = Adw.ExpanderRow(title=t("apps_notif_per_app"))
-        notif_apps = list_notification_apps()
-        for entry in notif_apps[:25]:
-            sw = Adw.SwitchRow()
-            sw.set_use_markup(False)
-            sw.set_title(entry["name"])
-            bind_switch_row(entry["settings"], "enable", sw, signals=signals)
-            app_notif_exp.add_row(sw)
-        if not notif_apps:
-            app_notif_exp.set_sensitive(False)
         notif_grp.add(app_notif_exp)
+
+        def _load_notifs() -> None:
+            notif_apps = list_notification_apps()
+
+            def _apply_n() -> bool:
+                for entry in notif_apps[:25]:
+                    sw = Adw.SwitchRow()
+                    sw.set_use_markup(False)
+                    sw.set_title(entry["name"])
+                    bind_switch_row(entry["settings"], "enable", sw, signals=signals)
+                    app_notif_exp.add_row(sw)
+                if not notif_apps:
+                    app_notif_exp.set_sensitive(False)
+                return False
+
+            GLib.idle_add(_apply_n)
+
+        submit_bg(_load_notifs)
 
     def _notify(self, msg: str) -> None:
         if self._on_toast is not None:
@@ -176,7 +186,7 @@ class AppsPage(Gtk.ScrolledWindow):
             items = list_installed_desktop_apps(flatpaks)
             GLib.idle_add(self._render_installed_apps, items)
 
-        threading.Thread(target=_worker, daemon=True).start()
+        submit_bg(_worker)
 
     def _make_app_row(self, item: dict[str, Any]) -> Adw.ActionRow:
         src_txt = t("apps_type_flatpak") if item["is_flatpak"] else t("apps_type_system")
@@ -420,17 +430,19 @@ class AppsPage(Gtk.ScrolledWindow):
             legacy.present()
 
     def _reload_autostart_list(self) -> None:
+        submit_bg(lambda: GLib.idle_add(self._apply_autostart_entries, list_autostart_entries()))
+
+    def _apply_autostart_entries(self, entries: list[dict[str, Any]]) -> bool:
         for w in self._autostart_rows:
             self._auto_grp.remove(w)
         self._autostart_rows.clear()
 
-        entries = list_autostart_entries()
         if not entries:
             empty = _safe_action_row(t("apps_autostart_empty"))
             empty.set_sensitive(False)
             self._auto_grp.add(empty)
             self._autostart_rows.append(empty)
-            return
+            return False
 
         for entry in entries:
             src_lbl = t("apps_autostart_user") if entry["source"] == "user" else t("apps_autostart_sys")
@@ -469,6 +481,7 @@ class AppsPage(Gtk.ScrolledWindow):
 
             self._auto_grp.add(sw)
             self._autostart_rows.append(sw)
+        return False
 
     def _open_add_autostart_dialog(self) -> None:
         dlg = Adw.Dialog() if hasattr(Adw, "Dialog") else None

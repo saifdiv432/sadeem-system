@@ -3,12 +3,20 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 from typing import Any, Callable, Iterable, Optional
+
+_BG_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="sadeem-bg")
+
+
+def submit_bg(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Submit a non-UI blocking operation to the shared background ThreadPoolExecutor."""
+    return _BG_EXECUTOR.submit(fn, *args, **kwargs)
 
 import gi
 
@@ -71,6 +79,7 @@ ALL_SIDEBAR_TABS = (
     "sound",
     "power",
     "devices",
+    "language",
     "apps",
     "privacy",
     "system",

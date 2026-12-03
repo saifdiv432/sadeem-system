@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
-import threading
 from typing import Any, Callable, Optional
 
 import gi
@@ -32,14 +32,17 @@ from i18n import t
 from illustrations import build_visual_option_button
 from utils import (
     SignalRegistry,
+    atomic_write_bytes,
     bind_string_combo_row,
     bind_switch_row,
-    build_page_header,
     gsettings_has_key,
     launch_detached,
     open_gsettings,
     safe_icon,
+    submit_bg,
 )
+
+WALLPAPER_THUMB_CACHE = os.path.expanduser("~/.cache/sadeem-system/wallpapers")
 
 
 def _bind_font_dialog_row(
@@ -351,33 +354,56 @@ class AppearancePage(Gtk.ScrolledWindow):
             self._notify(t("colors_toast_applied"))
 
     def _populate_wallpapers_async(self) -> None:
-        items = list_system_wallpapers()[:12]
-        for w in items:
-            btn = Gtk.Button()
-            btn.add_css_class("flat")
-            btn.add_css_class("sadeem-wall-thumb")
-            btn.set_tooltip_text(w["name"])
-            frame = Gtk.AspectFrame(xalign=0.5, yalign=0.5, ratio=16.0 / 9.0, obey_child=False)
-            pic = Gtk.Picture()
-            pic.set_size_request(160, 90)
-            pic.set_can_shrink(True)
-            pic.set_content_fit(Gtk.ContentFit.COVER)
-            frame.set_child(pic)
-            btn.set_child(frame)
-            btn.connect("clicked", lambda _b, p=w["path"]: self._apply_wallpaper_path(p))
-            self._wall_flow.insert(btn, -1)
-
-            def _load_thumb(path: str = w["path"], target: Gtk.Picture = pic) -> None:
+        def _load_one_thumb(path: str, target: Gtk.Picture) -> None:
+            try:
+                os.makedirs(WALLPAPER_THUMB_CACHE, exist_ok=True)
                 try:
-                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 320, 180, False)
-                    ok, buf = pb.save_to_bufferv("png", [], [])
-                    if ok and buf:
-                        tex = Gdk.Texture.new_from_bytes(GLib.Bytes.new(buf))
-                        GLib.idle_add(lambda: (target.set_paintable(tex), False)[1])
-                except Exception:
-                    pass
+                    mtime = os.path.getmtime(path)
+                except OSError:
+                    mtime = 0.0
+                digest = hashlib.sha1(f"{path}:{mtime:.2f}".encode("utf-8")).hexdigest()[:16]
+                cache_png = os.path.join(WALLPAPER_THUMB_CACHE, f"{digest}.png")
 
-            threading.Thread(target=_load_thumb, daemon=True).start()
+                buf: Optional[bytes] = None
+                if os.path.isfile(cache_png):
+                    with open(cache_png, "rb") as f:
+                        buf = f.read()
+                else:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 260, 146, False)
+                    ok, enc = pb.save_to_bufferv("png", [], [])
+                    if ok and enc:
+                        buf = bytes(enc)
+                        atomic_write_bytes(cache_png, buf)
+                if buf:
+                    tex = Gdk.Texture.new_from_bytes(GLib.Bytes.new(buf))
+                    GLib.idle_add(lambda: (target.set_paintable(tex), False)[1])
+            except Exception:
+                pass
+
+        def _discover() -> None:
+            items = list_system_wallpapers()[:12]
+
+            def _mount() -> bool:
+                for w in items:
+                    btn = Gtk.Button()
+                    btn.add_css_class("flat")
+                    btn.add_css_class("sadeem-wall-thumb")
+                    btn.set_tooltip_text(w["name"])
+                    frame = Gtk.AspectFrame(xalign=0.5, yalign=0.5, ratio=16.0 / 9.0, obey_child=False)
+                    pic = Gtk.Picture()
+                    pic.set_size_request(160, 90)
+                    pic.set_can_shrink(True)
+                    pic.set_content_fit(Gtk.ContentFit.COVER)
+                    frame.set_child(pic)
+                    btn.set_child(frame)
+                    btn.connect("clicked", lambda _b, p=w["path"]: self._apply_wallpaper_path(p))
+                    self._wall_flow.insert(btn, -1)
+                    submit_bg(_load_one_thumb, w["path"], pic)
+                return False
+
+            GLib.idle_add(_mount)
+
+        submit_bg(_discover)
 
     def _apply_wallpaper_path(self, path: str) -> None:
         if apply_wallpaper(path):
@@ -405,39 +431,52 @@ class AppearancePage(Gtk.ScrolledWindow):
         dlg.open(self._parent_window, None, _done)
 
     def _build_theme_selectors(self, exp: Adw.ExpanderRow, iface_gs: Optional[Gio.Settings]) -> None:
-        icons = list_installed_icon_themes()
-        cursors = list_installed_cursor_themes()
-        gtks = list_installed_gtk_themes()
-        shells = list_installed_shell_themes()
-
-        for key, title_k, choices in (
-            ("icon-theme", "theme_icons_title", icons),
-            ("cursor-theme", "theme_cursor_title", cursors),
-            ("gtk-theme", "theme_gtk3_title", gtks),
+        row_map: dict[str, Adw.ComboRow] = {}
+        for key, title_k in (
+            ("icon-theme", "theme_icons_title"),
+            ("cursor-theme", "theme_cursor_title"),
+            ("gtk-theme", "theme_gtk3_title"),
         ):
-            row = Adw.ComboRow(title=t(title_k), model=Gtk.StringList.new(choices))
-            if iface_gs is not None and gsettings_has_key(iface_gs, key):
-                cur = iface_gs.get_string(key)
-                if cur and cur not in choices:
-                    choices.append(cur)
-                    row.set_model(Gtk.StringList.new(choices))
-                bind_string_combo_row(iface_gs, key, row, choices, signals=self._signals)
-            else:
-                row.set_sensitive(False)
+            row = Adw.ComboRow(title=t(title_k), model=Gtk.StringList.new(["..."]))
+            row.set_sensitive(False)
             exp.add_row(row)
+            row_map[key] = row
 
         shell_gs = open_gsettings("org.gnome.shell.extensions.user-theme")
-        shell_row = Adw.ComboRow(title=t("theme_shell_title"), model=Gtk.StringList.new(shells))
-        if shell_gs is not None and gsettings_has_key(shell_gs, "name"):
-            cur = shell_gs.get_string("name") or "Default"
-            if cur not in shells:
-                shells.append(cur)
-                shell_row.set_model(Gtk.StringList.new(shells))
-            bind_string_combo_row(shell_gs, "name", shell_row, shells, signals=self._signals)
-        else:
-            shell_row.set_subtitle(t("theme_schema_na"))
-            shell_row.set_sensitive(False)
+        shell_row = Adw.ComboRow(title=t("theme_shell_title"), model=Gtk.StringList.new(["..."]))
+        shell_row.set_sensitive(False)
         exp.add_row(shell_row)
+
+        def _scan_themes() -> None:
+            icons = list_installed_icon_themes()
+            cursors = list_installed_cursor_themes()
+            gtks = list_installed_gtk_themes()
+            shells = list_installed_shell_themes()
+
+            def _bind() -> bool:
+                for key, choices in (("icon-theme", icons), ("cursor-theme", cursors), ("gtk-theme", gtks)):
+                    r = row_map[key]
+                    if iface_gs is not None and gsettings_has_key(iface_gs, key):
+                        cur = iface_gs.get_string(key)
+                        if cur and cur not in choices:
+                            choices.append(cur)
+                        r.set_model(Gtk.StringList.new(choices))
+                        r.set_sensitive(True)
+                        bind_string_combo_row(iface_gs, key, r, choices, signals=self._signals)
+                if shell_gs is not None and gsettings_has_key(shell_gs, "name"):
+                    cur = shell_gs.get_string("name") or "Default"
+                    if cur not in shells:
+                        shells.append(cur)
+                    shell_row.set_model(Gtk.StringList.new(shells))
+                    shell_row.set_sensitive(True)
+                    bind_string_combo_row(shell_gs, "name", shell_row, shells, signals=self._signals)
+                else:
+                    shell_row.set_subtitle(t("theme_schema_na"))
+                return False
+
+            GLib.idle_add(_bind)
+
+        submit_bg(_scan_themes)
 
     def _build_font_selectors(self, exp: Adw.ExpanderRow, iface_gs: Optional[Gio.Settings]) -> None:
         if iface_gs is None:

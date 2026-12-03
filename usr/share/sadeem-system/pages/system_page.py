@@ -1,24 +1,23 @@
 # -*- coding: utf-8 -*-
-"""System & Recovery page + clean About Sadeem page."""
+"""Users & Remote Access page (`system`) + About Sadeem & Atomic Recovery page (`about`)."""
 
 from __future__ import annotations
 
 import os
 import shutil
-import threading
 from typing import Any, Callable, Optional
 
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 from backends.system_backend import (
     collect_hardware_specs,
     find_shadowed_extensions,
     format_ostree_timestamp,
-    get_datetime_status,
     get_sshd_enabled,
     list_ostree_deployments,
     pin_ostree_deployment,
@@ -27,23 +26,40 @@ from backends.system_backend import (
     set_device_hostname,
     set_sshd_enabled,
 )
-from i18n import LANG, t
+from backends.users_backend import (
+    create_local_user,
+    delete_local_user,
+    get_rdp_enabled,
+    list_face_avatars,
+    list_local_users,
+    set_rdp_enabled,
+    set_user_account_type,
+    set_user_automatic_login,
+    set_user_icon_file,
+    set_user_password_stdin,
+    set_user_real_name,
+)
+from i18n import t
 from utils import (
     SignalRegistry,
-    bind_string_combo_row,
-    bind_switch_row,
-    build_page_header,
-    create_badge,
-    gsettings_has_key,
     launch_detached,
-    open_gsettings,
     present_alert,
     safe_icon,
+    submit_bg,
 )
 
 
+def _safe_row(title: str, subtitle: str = "") -> Adw.ActionRow:
+    r = Adw.ActionRow()
+    r.set_use_markup(False)
+    r.set_title(title)
+    if subtitle:
+        r.set_subtitle(subtitle)
+    return r
+
+
 class SystemPage(Gtk.ScrolledWindow):
-    """System configuration (Language, Date/Time, SSH, Users, Cloud Accounts) & Atomic Recovery."""
+    """Users (AccountsService D-Bus) & Remote Access (SSH, RDP, Online Accounts)."""
 
     def __init__(
         self,
@@ -58,8 +74,441 @@ class SystemPage(Gtk.ScrolledWindow):
         self._signals = signals
         self._parent_window = parent_window
         self._on_toast = on_toast
-        self._ostree_info: dict[str, Any] = {"booted": None, "staged": None, "rollback": None, "deployments": []}
         self._ssh_syncing = False
+        self._rdp_syncing = False
+        self._users: list[dict[str, Any]] = []
+        self._selected_uid: Optional[int] = None
+        self._user_rows: list[Gtk.Widget] = []
+        self._detail_syncing = False
+
+        clamp = Adw.Clamp()
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
+        self.set_child(clamp)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        root.set_valign(Gtk.Align.START)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
+        clamp.set_child(root)
+
+        # 1. Local Users List (org.freedesktop.Accounts)
+        self._users_grp = Adw.PreferencesGroup(title=t("usr_grp_title"), description=t("usr_grp_desc"))
+        btn_add_usr = Gtk.Button(label=t("usr_add_btn"))
+        btn_add_usr.add_css_class("pill")
+        btn_add_usr.connect("clicked", lambda _b: self._open_add_user_dialog())
+        self._users_grp.set_header_suffix(btn_add_usr)
+        root.append(self._users_grp)
+
+        # 2. Selected User Management Group
+        self._detail_grp = Adw.PreferencesGroup(title=t("usr_selected_grp"))
+        self._detail_grp.set_visible(False)
+        root.append(self._detail_grp)
+
+        self._name_entry_row = Adw.EntryRow(title=t("usr_fullname_title"))
+        self._name_entry_row.set_show_apply_button(True)
+        self._name_entry_row.connect("apply", self._on_apply_realname)
+        self._detail_grp.add(self._name_entry_row)
+
+        self._avatar_row = _safe_row(t("usr_avatar_title"), t("usr_avatar_desc"))
+        self._avatar_row.add_suffix(Gtk.Image.new_from_icon_name(safe_icon(["go-next-symbolic"])))
+        self._avatar_row.set_activatable(True)
+        self._avatar_row.connect("activated", lambda _r: self._open_avatar_picker())
+        self._detail_grp.add(self._avatar_row)
+
+        self._admin_sw = Adw.SwitchRow(title=t("usr_admin_title"), subtitle=t("usr_admin_desc"))
+        self._admin_sw.connect("notify::active", self._on_admin_toggled)
+        self._detail_grp.add(self._admin_sw)
+
+        self._autologin_sw = Adw.SwitchRow(title=t("usr_autologin_title"), subtitle=t("usr_autologin_desc"))
+        self._autologin_sw.connect("notify::active", self._on_autologin_toggled)
+        self._detail_grp.add(self._autologin_sw)
+
+        self._pw_row = _safe_row(t("usr_password_title"), t("usr_password_desc"))
+        self._pw_row.add_suffix(Gtk.Image.new_from_icon_name(safe_icon(["go-next-symbolic"])))
+        self._pw_row.set_activatable(True)
+        self._pw_row.connect("activated", lambda _r: self._open_password_dialog())
+        self._detail_grp.add(self._pw_row)
+
+        self._del_user_row = Adw.ActionRow()
+        self._del_user_row.set_activatable(False)
+        self._btn_del_usr = Gtk.Button(label=t("usr_delete_btn"))
+        self._btn_del_usr.add_css_class("pill")
+        self._btn_del_usr.add_css_class("destructive-action")
+        self._btn_del_usr.set_valign(Gtk.Align.CENTER)
+        self._btn_del_usr.connect("clicked", lambda _b: self._on_delete_user_clicked())
+        self._del_user_row.add_suffix(self._btn_del_usr)
+        self._del_user_row.set_title(t("usr_delete_title"))
+        self._detail_grp.add(self._del_user_row)
+
+        # 3. Remote Access (SSH + RDP + Cloud Accounts)
+        share_grp = Adw.PreferencesGroup(title=t("sys_sharing_grp"))
+        root.append(share_grp)
+
+        self._ssh_row = Adw.SwitchRow(title=t("sys_ssh_title"), subtitle=t("sys_ssh_desc"))
+        self._ssh_row.set_sensitive(False)
+        self._ssh_row.connect("notify::active", self._on_ssh_toggled)
+        share_grp.add(self._ssh_row)
+
+        self._rdp_row = Adw.SwitchRow(title=t("usr_rdp_title"), subtitle=t("usr_rdp_desc"))
+        self._rdp_row.set_sensitive(False)
+        self._rdp_row.connect("notify::active", self._on_rdp_toggled)
+        share_grp.add(self._rdp_row)
+
+        online_row = _safe_row(t("sys_online_title"), t("sys_online_desc"))
+        btn_online = Gtk.Button(label=t("sys_online_open"))
+        btn_online.add_css_class("pill")
+        btn_online.set_valign(Gtk.Align.CENTER)
+        btn_online.connect("clicked", lambda _b: launch_detached(["gnome-control-center", "online-accounts"]))
+        online_row.add_suffix(btn_online)
+        share_grp.add(online_row)
+
+        self._refresh_async()
+
+    def _notify(self, msg: str) -> None:
+        if self._on_toast is not None:
+            self._on_toast(msg)
+
+    def _selected_user(self) -> Optional[dict[str, Any]]:
+        for u in self._users:
+            if u["uid"] == self._selected_uid:
+                return u
+        return self._users[0] if self._users else None
+
+    def _refresh_async(self) -> None:
+        def _worker() -> None:
+            users = list_local_users()
+            ssh_avail, ssh_active = get_sshd_enabled()
+            rdp_avail, rdp_active = get_rdp_enabled()
+
+            def _apply() -> bool:
+                self._users = users
+                if users and (self._selected_uid is None or not any(u["uid"] == self._selected_uid for u in users)):
+                    self._selected_uid = users[0]["uid"]
+                self._render_users_list()
+
+                self._ssh_syncing = True
+                self._rdp_syncing = True
+                try:
+                    self._ssh_row.set_active(bool(ssh_active))
+                    self._ssh_row.set_sensitive(bool(ssh_avail))
+                    self._rdp_row.set_active(bool(rdp_active))
+                    self._rdp_row.set_sensitive(bool(rdp_avail))
+                finally:
+                    self._ssh_syncing = False
+                    self._rdp_syncing = False
+                return False
+
+            GLib.idle_add(_apply)
+
+        submit_bg(_worker)
+
+    def _render_users_list(self) -> None:
+        for w in self._user_rows:
+            self._users_grp.remove(w)
+        self._user_rows.clear()
+
+        if not self._users:
+            r = _safe_row(t("usr_empty"))
+            r.set_sensitive(False)
+            self._users_grp.add(r)
+            self._user_rows.append(r)
+            self._detail_grp.set_visible(False)
+            return
+
+        for u in self._users:
+            role_lbl = t("usr_role_admin") if u["is_admin"] else t("usr_role_std")
+            cur_tag = f" • {t('usr_current_badge')}" if u["is_current"] else ""
+            row = _safe_row(u["real_name"], f"@{u['username']} • {role_lbl}{cur_tag}")
+            img = None
+            if u["icon_file"] and os.path.isfile(u["icon_file"]):
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(u["icon_file"], 36, 36, True)
+                    ok, buf = pb.save_to_bufferv("png", [], [])
+                    if ok and buf:
+                        img = Gtk.Image.new_from_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(buf)))
+                        img.set_pixel_size(36)
+                except Exception:
+                    img = None
+            if img is None:
+                img = Gtk.Image.new_from_icon_name(safe_icon(["avatar-default-symbolic"]))
+                img.set_pixel_size(28)
+            row.add_prefix(img)
+
+            if u["uid"] == self._selected_uid:
+                chk = Gtk.Image.new_from_icon_name(safe_icon(["object-select-symbolic", "emblem-ok-symbolic"]))
+                row.add_suffix(chk)
+
+            row.set_activatable(True)
+            row.connect("activated", lambda _r, uid=u["uid"]: self._select_user(uid))
+            self._users_grp.add(row)
+            self._user_rows.append(row)
+
+        self._sync_selected_user_panel()
+
+    def _select_user(self, uid: int) -> None:
+        self._selected_uid = uid
+        self._render_users_list()
+
+    def _sync_selected_user_panel(self) -> None:
+        u = self._selected_user()
+        if u is None:
+            self._detail_grp.set_visible(False)
+            return
+        self._detail_grp.set_visible(True)
+        self._detail_grp.set_description(f"@{u['username']}")
+        self._detail_syncing = True
+        try:
+            self._name_entry_row.set_text(u["real_name"])
+            self._admin_sw.set_active(bool(u["is_admin"]))
+            self._admin_sw.set_sensitive(not bool(u["is_current"]))
+            self._autologin_sw.set_active(bool(u["automatic_login"]))
+            self._btn_del_usr.set_sensitive(not bool(u["is_current"]))
+        finally:
+            self._detail_syncing = False
+
+    def _on_apply_realname(self, entry_row: Adw.EntryRow) -> None:
+        u = self._selected_user()
+        if not u:
+            return
+        new_name = entry_row.get_text().strip()
+        if not new_name:
+            return
+        submit_bg(
+            lambda: (
+                set_user_real_name(u["path"], new_name),
+                GLib.idle_add(lambda: (self._refresh_async(), self._notify(t("usr_updated_toast")), False)[-1]),
+            )
+        )
+
+    def _on_admin_toggled(self, sw: Adw.SwitchRow, _p: Any) -> None:
+        if self._detail_syncing:
+            return
+        u = self._selected_user()
+        if not u or u["is_current"]:
+            return
+        want = bool(sw.get_active())
+        submit_bg(lambda: (set_user_account_type(u["path"], want), GLib.idle_add(lambda: (self._refresh_async(), False)[1])))
+
+    def _on_autologin_toggled(self, sw: Adw.SwitchRow, _p: Any) -> None:
+        if self._detail_syncing:
+            return
+        u = self._selected_user()
+        if not u:
+            return
+        want = bool(sw.get_active())
+        submit_bg(lambda: (set_user_automatic_login(u["path"], want), GLib.idle_add(lambda: (self._refresh_async(), False)[1])))
+
+    def _open_avatar_picker(self) -> None:
+        u = self._selected_user()
+        if not u:
+            return
+        dlg = Adw.Dialog() if hasattr(Adw, "Dialog") else None
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_min_children_per_line(4)
+        flow.set_max_children_per_line(5)
+        flow.set_row_spacing(8)
+        flow.set_column_spacing(8)
+
+        for fpath in list_face_avatars():
+            btn = Gtk.Button()
+            btn.add_css_class("flat")
+            btn.add_css_class("sadeem-visual-card")
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(fpath, 64, 64, True)
+                ok, buf = pb.save_to_bufferv("png", [], [])
+                if ok and buf:
+                    pic = Gtk.Picture.new_for_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(buf)))
+                    pic.set_size_request(56, 56)
+                    btn.set_child(pic)
+            except Exception:
+                continue
+            btn.connect(
+                "clicked",
+                lambda _b, p=fpath: (
+                    submit_bg(
+                        lambda: (
+                            set_user_icon_file(u["path"], p),
+                            GLib.idle_add(lambda: (self._refresh_async(), self._notify(t("usr_updated_toast")), False)[-1]),
+                        )
+                    ),
+                    dlg.close() if dlg else None,
+                ),
+            )
+            flow.insert(btn, -1)
+
+        if dlg is not None:
+            dlg.set_title(t("usr_avatar_title"))
+            dlg.set_content_width(420)
+            dlg.set_content_height(440)
+            tb = Adw.ToolbarView()
+            tb.add_top_bar(Adw.HeaderBar())
+            sc = Gtk.ScrolledWindow()
+            sc.set_child(flow)
+            flow.set_margin_top(14)
+            flow.set_margin_bottom(14)
+            flow.set_margin_start(14)
+            flow.set_margin_end(14)
+            tb.set_content(sc)
+            dlg.set_child(tb)
+            dlg.present(self._parent_window)
+
+    def _open_password_dialog(self) -> None:
+        u = self._selected_user()
+        if not u:
+            return
+        grp = Adw.PreferencesGroup()
+        pw1 = Adw.PasswordEntryRow(title=t("usr_pw_new"))
+        pw2 = Adw.PasswordEntryRow(title=t("usr_pw_confirm"))
+        grp.add(pw1)
+        grp.add(pw2)
+
+        def _handle(resp: str) -> None:
+            if resp != "save":
+                return
+            p1, p2 = pw1.get_text(), pw2.get_text()
+            if not p1 or p1 != p2:
+                self._notify(t("usr_pw_mismatch"))
+                return
+            submit_bg(
+                lambda: (
+                    lambda res: GLib.idle_add(
+                        lambda: (self._notify(t("usr_updated_toast") if res[0] else (res[1] or t("usr_pw_err"))), False)[1]
+                    )
+                )(set_user_password_stdin(u["username"], p1))
+            )
+
+        if hasattr(Adw, "AlertDialog"):
+            dlg = Adw.AlertDialog.new(t("usr_password_title"), f"@{u['username']}")
+            dlg.set_extra_child(grp)
+            dlg.add_response("cancel", t("btn_cancel"))
+            dlg.add_response("save", t("btn_apply"))
+            dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+            dlg.connect("response", lambda _d, r: _handle(r))
+            dlg.present(self._parent_window)
+
+    def _open_add_user_dialog(self) -> None:
+        grp = Adw.PreferencesGroup()
+        real_e = Adw.EntryRow(title=t("usr_fullname_title"))
+        user_e = Adw.EntryRow(title=t("usr_username_title"))
+        type_r = Adw.ComboRow(
+            title=t("usr_type_title"),
+            model=Gtk.StringList.new([t("usr_role_std"), t("usr_role_admin")]),
+        )
+        pw_e = Adw.PasswordEntryRow(title=t("usr_pw_new"))
+        for w in (real_e, user_e, type_r, pw_e):
+            grp.add(w)
+
+        def _handle(resp: str) -> None:
+            if resp != "add":
+                return
+            uname = user_e.get_text().strip()
+            rname = real_e.get_text().strip() or uname
+            is_adm = int(type_r.get_selected()) == 1
+            pw = pw_e.get_text()
+
+            def _w() -> None:
+                try:
+                    ok, msg = create_local_user(uname, rname, is_adm, pw)
+                except ValueError as exc:
+                    ok, msg = False, str(exc)
+                GLib.idle_add(
+                    lambda: (
+                        self._refresh_async(),
+                        self._notify(t("usr_created_toast") if ok else (msg or t("usr_create_err"))),
+                        False,
+                    )[-1]
+                )
+
+            submit_bg(_w)
+
+        if hasattr(Adw, "AlertDialog"):
+            dlg = Adw.AlertDialog.new(t("usr_add_btn"), t("usr_add_desc"))
+            dlg.set_extra_child(grp)
+            dlg.add_response("cancel", t("btn_cancel"))
+            dlg.add_response("add", t("btn_add"))
+            dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+            dlg.connect("response", lambda _d, r: _handle(r))
+            dlg.present(self._parent_window)
+
+    def _on_delete_user_clicked(self) -> None:
+        u = self._selected_user()
+        if not u or u["is_current"]:
+            return
+
+        def _do_del() -> None:
+            def _w() -> None:
+                try:
+                    ok, msg = delete_local_user(u["uid"], remove_files=False)
+                except ValueError as exc:
+                    ok, msg = False, str(exc)
+                GLib.idle_add(
+                    lambda: (
+                        self._refresh_async(),
+                        self._notify(t("usr_deleted_toast") if ok else msg),
+                        False,
+                    )[-1]
+                )
+
+            submit_bg(_w)
+
+        present_alert(
+            self._parent_window,
+            t("usr_delete_confirm_title"),
+            t("usr_delete_confirm_body", username=u["username"]),
+            confirm_id="delete",
+            confirm_label=t("usr_delete_btn"),
+            cancel_label=t("btn_cancel"),
+            appearance=Adw.ResponseAppearance.DESTRUCTIVE,
+            on_confirm=_do_del,
+        )
+
+    def _on_ssh_toggled(self, sw: Adw.SwitchRow, _pspec: Any) -> None:
+        if self._ssh_syncing:
+            return
+        want = bool(sw.get_active())
+
+        def _worker() -> None:
+            res = set_sshd_enabled(want)
+
+            def _done() -> bool:
+                if res.returncode != 0:
+                    self._refresh_async()
+                else:
+                    self._notify(t("sys_ssh_updated"))
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_worker)
+
+    def _on_rdp_toggled(self, sw: Adw.SwitchRow, _pspec: Any) -> None:
+        if self._rdp_syncing:
+            return
+        want = bool(sw.get_active())
+        submit_bg(lambda: set_rdp_enabled(want))
+
+
+class AboutPage(Gtk.ScrolledWindow):
+    """About Sadeem OS & Atomic Recovery page (hostname, specs, rpm-ostree pin/rollback, shadowed ext cleaner)."""
+
+    def __init__(
+        self,
+        *,
+        parent_window: Optional[Gtk.Window] = None,
+        on_toast: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        super().__init__()
+        self.set_vexpand(True)
+        self.set_overlay_scrolling(False)
+        self._parent_window = parent_window
+        self._on_toast = on_toast
+        self._specs: dict[str, str] = {}
+        self._ostree_info: dict[str, Any] = {"booted": None, "staged": None, "rollback": None, "deployments": []}
         self._shadowed_uuids: list[str] = []
 
         clamp = Adw.Clamp()
@@ -75,77 +524,44 @@ class SystemPage(Gtk.ScrolledWindow):
         root.set_margin_end(18)
         clamp.set_child(root)
 
-        # 1. Language & Region
-        loc_grp = Adw.PreferencesGroup(title=t("sys_locale_grp"))
-        root.append(loc_grp)
-        cur_locale = os.environ.get("LC_ALL") or os.environ.get("LANG") or LANG
-        lang_row = Adw.ActionRow(title=t("sys_lang_title"), subtitle=cur_locale)
-        btn_region = Gtk.Button(label=t("sys_lang_open_btn"))
-        btn_region.add_css_class("pill")
-        btn_region.set_valign(Gtk.Align.CENTER)
-        btn_region.connect("clicked", lambda _b: launch_detached(["gnome-control-center", "region"]))
-        lang_row.add_suffix(btn_region)
-        loc_grp.add(lang_row)
+        # 1. Editable Device Identity
+        id_grp = Adw.PreferencesGroup(title=t("about_device_grp"))
+        root.append(id_grp)
+        self._host_row = _safe_row(t("about_hostname_title"), "...")
+        btn_rename = Gtk.Button(label=t("about_rename_btn"))
+        btn_rename.add_css_class("pill")
+        btn_rename.set_valign(Gtk.Align.CENTER)
+        btn_rename.connect("clicked", self._on_rename_clicked)
+        self._host_row.add_suffix(btn_rename)
+        id_grp.add(self._host_row)
 
-        # 2. Date & Time
-        dt_grp = Adw.PreferencesGroup(title=t("sys_datetime_grp"))
-        root.append(dt_grp)
-        self._tz_row = Adw.ActionRow(title=t("sys_tz_title"), subtitle="...")
-        dt_grp.add(self._tz_row)
+        # 2. Hardware Specifications + Copy Specifications
+        specs_grp = Adw.PreferencesGroup(title=t("about_specs_grp"))
+        self._copy_btn = Gtk.Button(label=t("about_copy_btn"))
+        self._copy_btn.add_css_class("pill")
+        self._copy_btn.connect("clicked", self._on_copy_clicked)
+        specs_grp.set_header_suffix(self._copy_btn)
+        root.append(specs_grp)
 
-        iface_gs = open_gsettings("org.gnome.desktop.interface")
-        fmt_row = Adw.ComboRow(
-            title=t("sys_clock_24h_title"),
-            model=Gtk.StringList.new(["24h", "12h"]),
-        )
-        if iface_gs is not None and gsettings_has_key(iface_gs, "clock-format"):
-            bind_string_combo_row(iface_gs, "clock-format", fmt_row, ("24h", "12h"), signals=signals)
-        else:
-            fmt_row.set_sensitive(False)
-        dt_grp.add(fmt_row)
-
+        self._spec_rows: dict[str, Adw.ActionRow] = {}
         for key, title_k in (
-            ("clock-show-date", "sys_clock_date_title"),
-            ("clock-show-weekday", "sys_clock_weekday_title"),
-            ("clock-show-seconds", "sys_clock_seconds_title"),
+            ("os", "about_os_title"),
+            ("cpu", "about_cpu_title"),
+            ("gpu", "about_gpu_title"),
+            ("memory", "about_mem_title"),
+            ("disk", "about_disk_title"),
+            ("kernel", "about_kernel_title"),
         ):
-            sw = Adw.SwitchRow(title=t(title_k))
-            if iface_gs is not None:
-                bind_switch_row(iface_gs, key, sw, signals=signals)
-            else:
-                sw.set_sensitive(False)
-            dt_grp.add(sw)
+            r = _safe_row(t(title_k), "...")
+            r.set_subtitle_selectable(True)
+            specs_grp.add(r)
+            self._spec_rows[key] = r
 
-        # 3. Users, SSH Remote Login, and Cloud Accounts
-        share_grp = Adw.PreferencesGroup(title=t("sys_sharing_grp"))
-        root.append(share_grp)
-
-        self._ssh_row = Adw.SwitchRow(title=t("sys_ssh_title"), subtitle=t("sys_ssh_desc"))
-        self._ssh_row.set_sensitive(False)
-        self._ssh_row.connect("notify::active", self._on_ssh_toggled)
-        share_grp.add(self._ssh_row)
-
-        users_row = Adw.ActionRow(title=t("sys_users_title"), subtitle=t("sys_users_desc"))
-        btn_users = Gtk.Button(label=t("btn_open_settings"))
-        btn_users.add_css_class("pill")
-        btn_users.set_valign(Gtk.Align.CENTER)
-        btn_users.connect("clicked", lambda _b: launch_detached(["gnome-control-center", "users"]))
-        users_row.add_suffix(btn_users)
-        share_grp.add(users_row)
-
-        online_row = Adw.ActionRow(title=t("sys_online_title"), subtitle=t("sys_online_desc"))
-        btn_online = Gtk.Button(label=t("sys_online_open"))
-        btn_online.add_css_class("pill")
-        btn_online.set_valign(Gtk.Align.CENTER)
-        btn_online.connect("clicked", lambda _b: launch_detached(["gnome-control-center", "online-accounts"]))
-        online_row.add_suffix(btn_online)
-        share_grp.add(online_row)
-
-        # 4. Atomic Recovery (rpm-ostree pin & rollback)
+        # 3. Atomic Recovery (rpm-ostree pin & rollback)
         rec_grp = Adw.PreferencesGroup(title=t("recovery_grp_title"), description=t("recovery_grp_desc"))
         root.append(rec_grp)
 
-        self.rollback_current_row = Adw.ActionRow(title=t("rollback_current_title"), subtitle="...")
+        self.rollback_current_row = _safe_row(t("rollback_current_title"), "...")
         self.btn_pin = Gtk.Button(label=t("recovery_pin_btn"))
         self.btn_pin.add_css_class("pill")
         self.btn_pin.set_valign(Gtk.Align.CENTER)
@@ -154,7 +570,7 @@ class SystemPage(Gtk.ScrolledWindow):
         self.rollback_current_row.add_suffix(self.btn_pin)
         rec_grp.add(self.rollback_current_row)
 
-        self.rollback_target_row = Adw.ActionRow(title=t("rollback_none_title"), subtitle=t("rollback_none_desc"))
+        self.rollback_target_row = _safe_row(t("rollback_none_title"), t("rollback_none_desc"))
         self.btn_rollback = Gtk.Button(label=t("rollback_btn"))
         self.btn_rollback.add_css_class("pill")
         self.btn_rollback.add_css_class("destructive-action")
@@ -164,10 +580,10 @@ class SystemPage(Gtk.ScrolledWindow):
         self.rollback_target_row.add_suffix(self.btn_rollback)
         rec_grp.add(self.rollback_target_row)
 
-        # 5. Shadowed Extensions Cleaner (hidden unless conflicts exist)
+        # 4. Shadowed Extensions Cleaner (hidden unless conflicts exist)
         self._shadow_grp = Adw.PreferencesGroup(title=t("ext_shadow_group_title"), description=t("ext_shadow_group_desc"))
         self._shadow_grp.set_visible(False)
-        self._shadow_row = Adw.ActionRow(title=t("ext_shadow_row_title", count=0))
+        self._shadow_row = _safe_row(t("ext_shadow_row_title", count=0))
         btn_clean_ext = Gtk.Button(label=t("ext_shadow_remove_btn"))
         btn_clean_ext.add_css_class("pill")
         btn_clean_ext.add_css_class("destructive-action")
@@ -177,34 +593,30 @@ class SystemPage(Gtk.ScrolledWindow):
         self._shadow_grp.add(self._shadow_row)
         root.append(self._shadow_grp)
 
-        self._refresh_async()
+        self._load_all_async()
 
     def _notify(self, msg: str) -> None:
         if self._on_toast is not None:
             self._on_toast(msg)
 
-    def _refresh_async(self) -> None:
+    def _load_all_async(self) -> None:
         def _worker() -> None:
-            dt = get_datetime_status()
-            ssh_avail, ssh_active = get_sshd_enabled()
+            specs = collect_hardware_specs()
             ostree = list_ostree_deployments()
             shadowed = find_shadowed_extensions()
 
             def _apply() -> bool:
-                self._tz_row.set_subtitle(dt.get("timezone") or "-")
-                self._ssh_syncing = True
-                try:
-                    self._ssh_row.set_active(bool(ssh_active))
-                    self._ssh_row.set_sensitive(bool(ssh_avail))
-                finally:
-                    self._ssh_syncing = False
+                self._specs = specs
+                self._host_row.set_subtitle(specs.get("hostname", "-"))
+                for key, row in self._spec_rows.items():
+                    row.set_subtitle(specs.get(key, "-"))
                 self._apply_ostree_ui(ostree)
                 self._apply_shadowed_ui(shadowed)
                 return False
 
             GLib.idle_add(_apply)
 
-        threading.Thread(target=_worker, daemon=True).start()
+        submit_bg(_worker)
 
     def _apply_ostree_ui(self, parsed: dict[str, Any]) -> None:
         self._ostree_info = parsed
@@ -243,27 +655,6 @@ class SystemPage(Gtk.ScrolledWindow):
         else:
             self._shadow_grp.set_visible(False)
 
-    def _on_ssh_toggled(self, sw: Adw.SwitchRow, _pspec: Any) -> None:
-        if self._ssh_syncing:
-            return
-        want = bool(sw.get_active())
-        sw.set_sensitive(False)
-
-        def _worker() -> None:
-            ok = set_sshd_enabled(want)
-
-            def _done() -> bool:
-                sw.set_sensitive(True)
-                if ok:
-                    self._notify(t("sys_ssh_updated"))
-                else:
-                    self._refresh_async()
-                return False
-
-            GLib.idle_add(_done)
-
-        threading.Thread(target=_worker, daemon=True).start()
-
     def _on_pin_clicked(self, _btn: Gtk.Button) -> None:
         booted = self._ostree_info.get("booted")
         if not booted:
@@ -279,14 +670,14 @@ class SystemPage(Gtk.ScrolledWindow):
                 res = pin_ostree_deployment(idx, unpin=currently_pinned)
 
                 def _done() -> bool:
-                    self._refresh_async()
+                    self._load_all_async()
                     if res.returncode == 0:
                         self._notify(t("recovery_pin_done"))
                     return False
 
                 GLib.idle_add(_done)
 
-            threading.Thread(target=_worker, daemon=True).start()
+            submit_bg(_worker)
 
         if currently_pinned:
             _do_pin()
@@ -315,7 +706,7 @@ class SystemPage(Gtk.ScrolledWindow):
                 res = rollback_ostree_deployment()
 
                 def _done() -> bool:
-                    self._refresh_async()
+                    self._load_all_async()
                     if res.returncode == 0:
                         present_alert(
                             self._parent_window,
@@ -340,7 +731,7 @@ class SystemPage(Gtk.ScrolledWindow):
 
                 GLib.idle_add(_done)
 
-            threading.Thread(target=_worker, daemon=True).start()
+            submit_bg(_worker)
 
         present_alert(
             self._parent_window,
@@ -360,7 +751,7 @@ class SystemPage(Gtk.ScrolledWindow):
 
         def _do_clean() -> None:
             removed, _errs = remove_shadowed_extensions(self._shadowed_uuids)
-            self._refresh_async()
+            self._load_all_async()
             if removed:
                 present_alert(
                     self._parent_window,
@@ -379,90 +770,6 @@ class SystemPage(Gtk.ScrolledWindow):
             appearance=Adw.ResponseAppearance.DESTRUCTIVE,
             on_confirm=_do_clean,
         )
-
-
-class AboutPage(Gtk.ScrolledWindow):
-    """Clean About Sadeem OS page (Sadeem emblem, editable device name, real hardware specs, copy specs)."""
-
-    def __init__(
-        self,
-        *,
-        parent_window: Optional[Gtk.Window] = None,
-        on_toast: Optional[Callable[[str], None]] = None,
-    ) -> None:
-        super().__init__()
-        self.set_vexpand(True)
-        self.set_overlay_scrolling(False)
-        self._parent_window = parent_window
-        self._on_toast = on_toast
-        self._specs: dict[str, str] = {}
-
-        clamp = Adw.Clamp()
-        clamp.set_maximum_size(720)
-        clamp.set_tightening_threshold(520)
-        self.set_child(clamp)
-
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
-        root.set_valign(Gtk.Align.START)
-        root.set_margin_top(18)
-        root.set_margin_bottom(24)
-        root.set_margin_start(18)
-        root.set_margin_end(18)
-        clamp.set_child(root)
-
-        # 1. Editable Device Identity (zero circular hero banner)
-        id_grp = Adw.PreferencesGroup(title=t("about_device_grp"))
-        root.append(id_grp)
-        self._host_row = Adw.ActionRow(title=t("about_hostname_title"), subtitle="...")
-        btn_rename = Gtk.Button(label=t("about_rename_btn"))
-        btn_rename.add_css_class("pill")
-        btn_rename.set_valign(Gtk.Align.CENTER)
-        btn_rename.connect("clicked", self._on_rename_clicked)
-        self._host_row.add_suffix(btn_rename)
-        id_grp.add(self._host_row)
-
-        # 2. Hardware Specifications + Copy Specifications
-        specs_grp = Adw.PreferencesGroup(title=t("about_specs_grp"))
-        self._copy_btn = Gtk.Button(label=t("about_copy_btn"))
-        self._copy_btn.add_css_class("pill")
-        self._copy_btn.connect("clicked", self._on_copy_clicked)
-        specs_grp.set_header_suffix(self._copy_btn)
-        root.append(specs_grp)
-
-        self._spec_rows: dict[str, Adw.ActionRow] = {}
-        for key, title_k in (
-            ("os", "about_os_title"),
-            ("cpu", "about_cpu_title"),
-            ("gpu", "about_gpu_title"),
-            ("memory", "about_mem_title"),
-            ("disk", "about_disk_title"),
-            ("kernel", "about_kernel_title"),
-        ):
-            r = Adw.ActionRow(title=t(title_k), subtitle="...")
-            r.set_subtitle_selectable(True)
-            specs_grp.add(r)
-            self._spec_rows[key] = r
-
-        self._load_specs_async()
-
-    def _notify(self, msg: str) -> None:
-        if self._on_toast is not None:
-            self._on_toast(msg)
-
-    def _load_specs_async(self) -> None:
-        def _worker() -> None:
-            specs = collect_hardware_specs()
-
-            def _apply() -> bool:
-                self._specs = specs
-                self._host_row.set_subtitle(specs.get("hostname", "-"))
-                for key, row in self._spec_rows.items():
-                    row.set_subtitle(specs.get(key, "-"))
-                return False
-
-            GLib.idle_add(_apply)
-
-        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_rename_clicked(self, _btn: Gtk.Button) -> None:
         entry = Gtk.Entry()

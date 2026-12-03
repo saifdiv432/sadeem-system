@@ -82,6 +82,7 @@ from backends.sound_backend import (  # noqa: E402
     set_card_profile,
     set_sink_volume_and_balance,
 )
+from backends.locale_backend import list_available_locales, list_timezones  # noqa: E402
 from backends.system_backend import (  # noqa: E402
     clear_recent_files,
     collect_hardware_specs,
@@ -91,6 +92,12 @@ from backends.system_backend import (  # noqa: E402
     pin_ostree_deployment,
     remove_shadowed_extensions,
     validate_hostname,
+)
+from backends.users_backend import (  # noqa: E402
+    delete_local_user,
+    list_local_users,
+    set_user_password_stdin,
+    validate_username,
 )
 from illustrations import _RENDERERS, render_illustration_svg  # noqa: E402
 from backends.theme_backend import (  # noqa: E402
@@ -136,6 +143,8 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             "usr/share/sadeem-system/backends/sound_backend.py",
             "usr/share/sadeem-system/backends/power_backend.py",
             "usr/share/sadeem-system/backends/input_backend.py",
+            "usr/share/sadeem-system/backends/locale_backend.py",
+            "usr/share/sadeem-system/backends/users_backend.py",
             "usr/share/sadeem-system/backends/system_backend.py",
             "usr/share/sadeem-system/backends/background_updater.py",
             "usr/share/sadeem-system/pages/__init__.py",
@@ -147,6 +156,7 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             "usr/share/sadeem-system/pages/sound_page.py",
             "usr/share/sadeem-system/pages/power_page.py",
             "usr/share/sadeem-system/pages/devices_page.py",
+            "usr/share/sadeem-system/pages/language_page.py",
             "usr/share/sadeem-system/pages/apps_page.py",
             "usr/share/sadeem-system/pages/privacy_page.py",
             "usr/share/sadeem-system/pages/system_page.py",
@@ -156,10 +166,17 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
 
         self.assertFalse(
             os.path.exists(os.path.join(REPO_ROOT, "usr/share/sadeem-system/pages/placeholder_page.py")),
-            "placeholder_page.py must be removed once all 14 pages are real modules",
+            "placeholder_page.py must be removed once all pages are real modules",
         )
         with open(os.path.join(REPO_ROOT, "usr/share/sadeem-system/pages/desktop_page.py"), "r", encoding="utf-8") as f:
             self.assertNotIn("ViewSwitcher", f.read(), "desktop_page.py must not render duplicate ViewSwitcher tabs")
+        with open(os.path.join(REPO_ROOT, "usr/share/sadeem-system/pages/devices_page.py"), "r", encoding="utf-8") as f:
+            dev_src = f.read()
+            self.assertNotIn("KEYBINDING_SHORTCUTS", dev_src, "Keyboard shortcuts must live in language_page.py, not devices_page.py")
+            self.assertNotIn("_build_keyboard_tab", dev_src)
+        with open(os.path.join(REPO_ROOT, "usr/share/sadeem-system/app.py"), "r", encoding="utf-8") as f:
+            app_src = f.read()
+            self.assertNotIn('subtitle=t("app_subtitle")', app_src, "Sidebar header must not show app_subtitle")
 
         with open(BIN_PATH, "r", encoding="utf-8") as f:
             launcher_lines = f.read().splitlines()
@@ -168,7 +185,8 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
         # Legacy updates & drivers pages must be absent from sidebar UI
         self.assertNotIn("updates", ALL_SIDEBAR_TABS)
         self.assertNotIn("drivers", ALL_SIDEBAR_TABS)
-        self.assertEqual(len(ALL_SIDEBAR_TABS), 14)
+        self.assertIn("language", ALL_SIDEBAR_TABS)
+        self.assertEqual(len(ALL_SIDEBAR_TABS), 15)
 
     def test_polkit_rule_desktop_and_spec_preserved(self):
         polkit_path = os.path.join(REPO_ROOT, "etc/polkit-1/rules.d/49-sadeem-updater.rules")
@@ -647,6 +665,47 @@ class TestCLII18nAndBackends(unittest.TestCase):
         self.assertIn('cx="6"', svg_ltr)
         self.assertIn('cx="174"', svg_rtl)
 
+    def test_language_and_users_backends_safety(self):
+        # Locales combine core 10 + locale -a output without duplicates
+        locs = list_available_locales(
+            runner=lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="C.utf8\nar_EG.utf8\nfr_CA.utf8\n", stderr="")
+        )
+        codes = [c for c, _l in locs]
+        self.assertIn("ar_EG.UTF-8", codes)
+        self.assertIn("zh_CN.UTF-8", codes)
+        self.assertIn("fr_CA.UTF-8", codes)
+        self.assertEqual(len(codes), len(set(c.lower() for c in codes)))
+
+        tzs = list_timezones(runner=lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="Africa/Cairo\nAsia/Riyadh\n", stderr=""))
+        self.assertEqual(tzs, ["Africa/Cairo", "Asia/Riyadh"])
+
+        # Users backend validation, stdin password transfer (never cmdline!), and refusing self-delete
+        self.assertEqual(validate_username("saif_01"), "saif_01")
+        with self.assertRaises(ValueError):
+            validate_username("bad user!")
+
+        captured = {}
+
+        def _pw_runner(cmd, **kw):
+            captured["cmd"] = list(cmd)
+            captured["input"] = kw.get("input")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        ok_pw, _ = set_user_password_stdin("alice", "SuperSecret!99", runner=_pw_runner)
+        self.assertTrue(ok_pw)
+        self.assertEqual(captured["cmd"], ["pkexec", "chpasswd"])
+        self.assertNotIn("SuperSecret!99", " ".join(captured["cmd"]))
+        self.assertEqual(captured["input"], "alice:SuperSecret!99\n")
+
+        with self.assertRaises(ValueError):
+            delete_local_user(1000, current_uid=1000)
+
+        users_live = list_local_users()
+        self.assertIsInstance(users_live, list)
+        if users_live:
+            self.assertIn("username", users_live[0])
+            self.assertIn("is_current", users_live[0])
+
 
 class TestGtk4SettingsWindowAndPages(unittest.TestCase):
     def test_kde_fallback_when_schemas_absent(self):
@@ -676,7 +735,7 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
 
         total_pages = sum(len(entries) for _g, entries in SIDEBAR_SECTIONS)
         self.assertEqual(len(SIDEBAR_SECTIONS), 4)
-        self.assertEqual(total_pages, 14)
+        self.assertEqual(total_pages, 15)
 
         with tempfile.TemporaryDirectory(prefix="sadeem_bar_ui_") as tmp:
             shutil.copyfile(BAR_FIXTURE_SCHEMA, os.path.join(tmp, "org.sadeem.bar.gschema.xml"))
@@ -691,24 +750,38 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                 flags=Gio.ApplicationFlags.NON_UNIQUE,
             )
             app.register(None)
+            t0 = time.perf_counter()
             win = SadeemSettingsWindow(app, initial_tab="appearance")
+            init_ms = (time.perf_counter() - t0) * 1000.0
             try:
-                self.assertEqual(len(win._nav_rows), 14)
+                # Verify Lazy Page Loading & < 500ms window construction time
+                self.assertEqual(len(win._built_pages), 1)
+                self.assertIn("appearance", win._built_pages)
+                self.assertLess(init_ms, 500.0, f"Window construction took {init_ms:.1f}ms (>= 500ms)")
+
+                self.assertEqual(len(win._nav_rows), 15)
                 self.assertFalse(hasattr(win, "_desktop_page"))
                 self.assertFalse(hasattr(win._appearance_page, "custom_row"))
                 for pid in ALL_SIDEBAR_TABS:
                     win.set_active_tab(pid)
                     self.assertEqual(win._content_stack.get_visible_child_name(), pid)
 
-                # Switch internal Adw.ToggleGroup tabs on Devices (incl. Accessibility) and Privacy (incl. Wellbeing)
+                self.assertEqual(len(win._built_pages), 15)
+                # Atomic recovery widgets live in AboutPage (`about`)
+                self.assertTrue(hasattr(win._ensure_page("about"), "btn_pin"))
+                self.assertTrue(hasattr(win._ensure_page("about"), "btn_rollback"))
+
+                # Switch internal Adw.ToggleGroup tabs on Devices (mouse/printers/a11y), Language (locale/keyboard), Privacy (security/wellbeing)
                 win._devices_page._stack.set_visible_child_name("a11y")
                 self.assertEqual(win._devices_page._stack.get_visible_child_name(), "a11y")
+                win._language_page._stack.set_visible_child_name("keyboard")
+                self.assertEqual(win._language_page._stack.get_visible_child_name(), "keyboard")
                 win._privacy_page._stack.set_visible_child_name("wellbeing")
                 self.assertEqual(win._privacy_page._stack.get_visible_child_name(), "wellbeing")
 
-                # Sidebar instant search test
+                # Sidebar instant search test: rollback now lives in About Sadeem & Atomic Recovery
                 win._search_entry.set_text("rollback")
-                self.assertTrue(win._nav_rows["system"].get_visible())
+                self.assertTrue(win._nav_rows["about"].get_visible())
                 self.assertFalse(win._nav_rows["bluetooth"].get_visible())
                 win._search_entry.set_text("")
 

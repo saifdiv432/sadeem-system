@@ -375,7 +375,7 @@ def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str
 
     def _on_enter(*_a: Any) -> None:
         if not state["timer"]:
-            state["timer"] = GLib.timeout_add(45, _tick)
+            state["timer"] = GLib.timeout_add(70, _tick)
 
     def _on_leave(*_a: Any) -> None:
         _stop()
@@ -384,6 +384,7 @@ def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str
     motion.connect("enter", _on_enter)
     motion.connect("leave", _on_leave)
     host_widget.add_controller(motion)
+    host_widget.connect("unmap", lambda *_a: _stop())
     host_widget.connect("unrealize", lambda *_a: _stop())
 
     sm = Adw.StyleManager.get_default()

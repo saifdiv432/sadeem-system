@@ -20,6 +20,7 @@ from utils import (
     gsettings_has_key,
     open_gsettings,
     safe_icon,
+    submit_bg,
 )
 
 TRANSFORM_VALUES = (0, 1, 3, 2)
@@ -149,11 +150,7 @@ class DisplayPage(Gtk.ScrolledWindow):
             self._on_toast(msg)
 
     def _refresh_displays_async(self) -> None:
-        def _worker() -> None:
-            st = get_display_state()
-            GLib.idle_add(self._render_monitors, st)
-
-        threading.Thread(target=_worker, daemon=True).start()
+        submit_bg(lambda: GLib.idle_add(self._render_monitors, get_display_state()))
 
     def _render_monitors(self, st: dict[str, Any]) -> bool:
         self._state = st

@@ -30,7 +30,7 @@ from backends.sound_backend import (
     set_source_volume,
 )
 from i18n import t
-from utils import SignalRegistry, bind_switch_row, gsettings_has_key, open_gsettings
+from utils import SignalRegistry, bind_switch_row, gsettings_has_key, open_gsettings, submit_bg
 
 
 class SoundPage(Gtk.ScrolledWindow):
@@ -195,7 +195,7 @@ class SoundPage(Gtk.ScrolledWindow):
             streams = list_app_streams()
             GLib.idle_add(self._apply_audio_state, def_sink, def_src, sinks, sources, cards, streams)
 
-        threading.Thread(target=_worker, daemon=True).start()
+        submit_bg(_worker)
 
     def _apply_audio_state(
         self,

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import gi
 
@@ -22,6 +22,7 @@ from pages.bluetooth_page import BluetoothPage
 from pages.desktop_page import build_bar_page, build_menu_page, build_windows_page
 from pages.devices_page import DevicesPage
 from pages.display_page import DisplayPage
+from pages.language_page import LanguagePage
 from pages.network_page import NetworkPage
 from pages.power_page import PowerPage
 from pages.privacy_page import PrivacyPage
@@ -238,14 +239,21 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
                 "id": "devices",
                 "title_key": "nav_devices",
                 "desc_key": "nav_devices_desc",
-                "icons": ["input-keyboard-symbolic", "input-mouse-symbolic"],
-                "keywords": "keyboard mouse touchpad printers devices shortcuts compose test accessibility high contrast reduced motion screen reader large text magnifier لوحة مفاتيح فأرة لوحة لمس طابعات أجهزة إمكانية الوصول تباين عالٍ تقليل الحركة قارئ الشاشة تكبير النص",
+                "icons": ["input-mouse-symbolic", "preferences-desktop-accessibility-symbolic"],
+                "keywords": "mouse touchpad printers devices test accessibility high contrast reduced motion screen reader large text magnifier فأرة لوحة لمس طابعات أجهزة إمكانية الوصول تباين عالٍ تقليل الحركة قارئ الشاشة تكبير النص",
             },
         ],
     ),
     (
         "nav_group_system",
         [
+            {
+                "id": "language",
+                "title_key": "nav_language",
+                "desc_key": "nav_language_desc",
+                "icons": ["preferences-desktop-locale-symbolic", "globe-symbolic"],
+                "keywords": "language region locale calendar date time timezone clock keyboard shortcuts input sources compose لغة تقويم تاريخ وقت منطقة زمنية لوحة مفاتيح اختصارات",
+            },
             {
                 "id": "apps",
                 "title_key": "nav_apps",
@@ -264,15 +272,15 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
                 "id": "system",
                 "title_key": "nav_system",
                 "desc_key": "nav_system_desc",
-                "icons": ["emblem-system-symbolic", "system-run-symbolic"],
-                "keywords": "system language region date time clock ssh users online accounts recovery rollback pin ostree نظام لغة منطقة تاريخ وقت دخول بعيد مستخدمين حسابات تعافي ذري تراجع تثبيت",
+                "icons": ["system-users-symbolic", "avatar-default-symbolic"],
+                "keywords": "users accounts avatar password automatic login administrator ssh rdp remote desktop online accounts مستخدمون حسابات صورة كلمة مرور ولوج تلقائي دخول بعيد سطح مكتب سحابية",
             },
             {
                 "id": "about",
                 "title_key": "nav_about",
                 "desc_key": "nav_about_desc",
                 "icons": ["help-about-symbolic", "dialog-information-symbolic"],
-                "keywords": "about sadeem device hostname specs cpu gpu nvidia ram zram disk kernel gnome عن سديم مواصفات جهاز معالج رسوميات ذاكرة قرص نواة",
+                "keywords": "about sadeem device hostname specs cpu gpu nvidia ram zram disk kernel gnome recovery rollback pin ostree عن سديم مواصفات جهاز معالج رسوميات ذاكرة قرص نواة تعافي ذري تراجع تثبيت",
             },
         ],
     ),
@@ -280,7 +288,7 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
 
 
 class SadeemSettingsWindow(Adw.ApplicationWindow):
-    """Unified Sadeem Settings window with 4 sidebar groups, 14 pages, and instant search."""
+    """Unified Sadeem Settings window with lazy-loaded pages and instant sidebar search."""
 
     def __init__(
         self,
@@ -301,6 +309,8 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         self._nav_rows: dict[str, Gtk.ListBoxRow] = {}
         self._group_header_rows: list[tuple[Gtk.ListBoxRow, list[dict[str, Any]]]] = []
         self._page_meta: dict[str, dict[str, Any]] = {}
+        self._page_factories: dict[str, Callable[[], Gtk.Widget]] = {}
+        self._built_pages: dict[str, Gtk.Widget] = {}
 
         self._toast_overlay = Adw.ToastOverlay()
         self.set_content(self._toast_overlay)
@@ -350,7 +360,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
     def _build_sidebar(self) -> None:
         sb_toolbar = Adw.ToolbarView()
         sb_header = Adw.HeaderBar()
-        sb_header.set_title_widget(Adw.WindowTitle(title=t("app_title"), subtitle=t("app_subtitle")))
+        sb_header.set_title_widget(Adw.WindowTitle(title=t("app_title"), subtitle=""))
         sb_toolbar.add_top_bar(sb_header)
 
         sb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -427,101 +437,68 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         content_vbox.append(self._content_stack)
         content_toolbar.set_content(content_vbox)
 
-        # Build all 14 real pages (zero placeholders, zero duplicate horizontal switchers)
-        self._network_page = NetworkPage(
-            signals=self._signals,
-            parent_window=self,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._network_page, "network")
+        def _make_bar() -> Gtk.Widget:
+            bar_page, self._bar_widgets = build_bar_page(signals=self._signals, on_toast=self.show_toast)
+            return bar_page
 
-        self._bluetooth_page = BluetoothPage(
-            signals=self._signals,
-            parent_window=self,
-            on_toast=self.show_toast,
-            on_open_sound=lambda: self.set_active_tab("sound"),
-        )
-        self._content_stack.add_named(self._bluetooth_page, "bluetooth")
-
-        self._appearance_page = AppearancePage(
-            signals=self._signals,
-            live_css_provider=self._live_css_provider,
-            on_toast=self.show_toast,
-            parent_window=self,
-        )
-        self._content_stack.add_named(self._appearance_page, "appearance")
-
-        self._windows_page = build_windows_page(signals=self._signals)
-        self._content_stack.add_named(self._windows_page, "desktop")
-
-        bar_page, self._bar_widgets = build_bar_page(
-            signals=self._signals,
-            on_toast=self.show_toast,
-        )
-        self._bar_page = bar_page
-        self._content_stack.add_named(self._bar_page, "bar")
-
-        self._menu_page = build_menu_page(
-            signals=self._signals,
-            parent_window=self,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._menu_page, "menu")
-
-        self._display_page = DisplayPage(
-            signals=self._signals,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._display_page, "displays")
-
-        self._sound_page = SoundPage(
-            signals=self._signals,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._sound_page, "sound")
-
-        self._power_page = PowerPage(
-            signals=self._signals,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._power_page, "power")
-
-        self._devices_page = DevicesPage(
-            signals=self._signals,
-            parent_window=self,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._devices_page, "devices")
-
-        self._apps_page = AppsPage(
-            signals=self._signals,
-            parent_window=self,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._apps_page, "apps")
-
-        self._privacy_page = PrivacyPage(
-            signals=self._signals,
-            parent_window=self,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._privacy_page, "privacy")
-
-        self._system_page = SystemPage(
-            signals=self._signals,
-            parent_window=self,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._system_page, "system")
-
-        self._about_page = AboutPage(
-            parent_window=self,
-            on_toast=self.show_toast,
-        )
-        self._content_stack.add_named(self._about_page, "about")
+        # Register lazy factories for all 15 pages — built ONLY on first visit!
+        self._page_factories = {
+            "network": lambda: NetworkPage(signals=self._signals, parent_window=self, on_toast=self.show_toast),
+            "bluetooth": lambda: BluetoothPage(
+                signals=self._signals,
+                parent_window=self,
+                on_toast=self.show_toast,
+                on_open_sound=lambda: self.set_active_tab("sound"),
+            ),
+            "appearance": lambda: AppearancePage(
+                signals=self._signals,
+                live_css_provider=self._live_css_provider,
+                on_toast=self.show_toast,
+                parent_window=self,
+            ),
+            "desktop": lambda: build_windows_page(signals=self._signals),
+            "bar": _make_bar,
+            "menu": lambda: build_menu_page(signals=self._signals, parent_window=self, on_toast=self.show_toast),
+            "displays": lambda: DisplayPage(signals=self._signals, on_toast=self.show_toast),
+            "sound": lambda: SoundPage(signals=self._signals, on_toast=self.show_toast),
+            "power": lambda: PowerPage(signals=self._signals, on_toast=self.show_toast),
+            "devices": lambda: DevicesPage(signals=self._signals, parent_window=self, on_toast=self.show_toast),
+            "language": lambda: LanguagePage(signals=self._signals, parent_window=self, on_toast=self.show_toast),
+            "apps": lambda: AppsPage(signals=self._signals, parent_window=self, on_toast=self.show_toast),
+            "privacy": lambda: PrivacyPage(signals=self._signals, parent_window=self, on_toast=self.show_toast),
+            "system": lambda: SystemPage(signals=self._signals, parent_window=self, on_toast=self.show_toast),
+            "about": lambda: AboutPage(parent_window=self, on_toast=self.show_toast),
+        }
 
         content_page = Adw.NavigationPage(title=t("app_title"), child=content_toolbar)
         self._split.set_content(content_page)
+
+    def _ensure_page(self, pid: str) -> Optional[Gtk.Widget]:
+        if pid in self._built_pages:
+            return self._built_pages[pid]
+        factory = self._page_factories.get(pid)
+        if factory is None:
+            return None
+        widget = factory()
+        self._built_pages[pid] = widget
+        self._content_stack.add_named(widget, pid)
+        return widget
+
+    @property
+    def _appearance_page(self) -> Any:
+        return self._ensure_page("appearance")
+
+    @property
+    def _devices_page(self) -> Any:
+        return self._ensure_page("devices")
+
+    @property
+    def _privacy_page(self) -> Any:
+        return self._ensure_page("privacy")
+
+    @property
+    def _language_page(self) -> Any:
+        return self._ensure_page("language")
 
     def _show_store_redirect_banner(self, store_tab: str) -> None:
         self._redirect_target_store = store_tab
@@ -557,6 +534,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
 
     def _activate_page(self, pid: str) -> None:
         if pid in self._page_meta:
+            self._ensure_page(pid)
             self._content_stack.set_visible_child_name(pid)
         meta = self._page_meta.get(pid)
         if meta:

@@ -13,20 +13,11 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
 from backends.input_backend import (
-    COMMON_INPUT_LAYOUTS,
-    KEYBINDING_SHORTCUTS,
-    add_custom_keybinding,
     delete_printer,
-    get_compose_key,
-    get_input_sources,
     list_cups_printers,
-    list_custom_keybindings,
-    remove_custom_keybinding,
-    set_compose_key,
     set_default_printer,
-    set_input_sources,
 )
-from i18n import is_rtl, t
+from i18n import t
 from illustrations import build_illustration_widget, build_visual_option_button
 from utils import (
     SignalRegistry,
@@ -36,13 +27,12 @@ from utils import (
     launch_detached,
     open_gsettings,
     safe_icon,
+    submit_bg,
 )
-
-COMPOSE_OPTIONS = ("none", "ralt", "lwin", "rctrl", "caps")
 
 
 class DevicesPage(Gtk.Box):
-    """Unified Devices, Input, Printers, and Accessibility hub."""
+    """Unified Devices & Peripherals hub (Mouse & Touchpad, Printers, Accessibility)."""
 
     def __init__(
         self,
@@ -56,15 +46,12 @@ class DevicesPage(Gtk.Box):
         self._signals = signals
         self._parent_window = parent_window
         self._on_toast = on_toast
-        self._src_rows: list[Gtk.Widget] = []
-        self._custom_sc_rows: list[Gtk.Widget] = []
         self._printer_rows: list[Gtk.Widget] = []
 
         self._stack = Adw.ViewStack()
         self._stack.set_vexpand(True)
 
         self._stack.add_named(self._build_mouse_touchpad_tab(), "mouse")
-        self._stack.add_named(self._build_keyboard_tab(), "keyboard")
         self._stack.add_named(self._build_printers_tab(), "printers")
         self._stack.add_named(self._build_a11y_tab(), "a11y")
 
@@ -74,7 +61,6 @@ class DevicesPage(Gtk.Box):
         switcher.set_margin_top(12)
         switcher.set_margin_bottom(4)
         switcher.add(Adw.Toggle(name="mouse", label=t("dev_tab_mouse"), icon_name=safe_icon(["input-mouse-symbolic"])))
-        switcher.add(Adw.Toggle(name="keyboard", label=t("dev_tab_keyboard"), icon_name=safe_icon(["input-keyboard-symbolic"])))
         switcher.add(Adw.Toggle(name="printers", label=t("dev_tab_printers"), icon_name=safe_icon(["printer-symbolic"])))
         switcher.add(Adw.Toggle(name="a11y", label=t("dev_tab_a11y"), icon_name=safe_icon(["preferences-desktop-accessibility-symbolic", "accessibility-symbolic"])))
         switcher.set_active_name("mouse")
@@ -373,163 +359,7 @@ class DevicesPage(Gtk.Box):
             dlg.present()
 
     # ------------------------------------------------------------------
-    # Tab 2: Keyboard & Shortcuts
-    # ------------------------------------------------------------------
-    def _build_keyboard_tab(self) -> Gtk.ScrolledWindow:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
-        root.set_valign(Gtk.Align.START)
-        root.set_margin_top(18)
-        root.set_margin_bottom(24)
-        root.set_margin_start(18)
-        root.set_margin_end(18)
-
-        # 1. Input Sources
-        self._src_grp = Adw.PreferencesGroup(title=t("dev_input_src_grp"))
-        add_src_btn = Gtk.Button(label=t("dev_input_src_add"))
-        add_src_btn.add_css_class("pill")
-        add_src_btn.connect("clicked", lambda _b: self._open_add_input_source_dialog())
-        self._src_grp.set_header_suffix(add_src_btn)
-        root.append(self._src_grp)
-        self._reload_input_sources()
-
-        # Compose Key
-        comp_grp = Adw.PreferencesGroup()
-        root.append(comp_grp)
-        comp_row = Adw.ComboRow(
-            title=t("dev_compose_key"),
-            model=Gtk.StringList.new([
-                t("dev_compose_none"),
-                t("dev_compose_ralt"),
-                t("dev_compose_lwin"),
-                t("dev_compose_rctrl"),
-                t("dev_compose_caps"),
-            ]),
-        )
-        cur_c = get_compose_key()
-        comp_row.set_selected(COMPOSE_OPTIONS.index(cur_c) if cur_c in COMPOSE_OPTIONS else 0)
-        comp_row.connect(
-            "notify::selected",
-            lambda r, _p: set_compose_key(COMPOSE_OPTIONS[int(r.get_selected())]),
-        )
-        comp_grp.add(comp_row)
-
-        # 2. Shortcuts Viewer + Custom Shortcut Creator
-        sc_grp = Adw.PreferencesGroup(title=t("dev_shortcuts_grp"))
-        add_sc_btn = Gtk.Button(label=t("dev_shortcut_custom_add"))
-        add_sc_btn.add_css_class("pill")
-        add_sc_btn.connect("clicked", lambda _b: self._open_add_shortcut_dialog())
-        sc_grp.set_header_suffix(add_sc_btn)
-        root.append(sc_grp)
-
-        rtl = is_rtl()
-        for schema_id, key, lbl_en, lbl_ar in KEYBINDING_SHORTCUTS:
-            gs = open_gsettings(schema_id)
-            accel = "-"
-            if gs is not None and gsettings_has_key(gs, key):
-                vals = gs.get_strv(key) or []
-                accel = ", ".join(vals) if vals else "-"
-            r = Adw.ActionRow()
-            r.set_use_markup(False)
-            r.set_title(lbl_ar if rtl else lbl_en)
-            r.set_subtitle(accel)
-            sc_grp.add(r)
-
-        self._custom_sc_grp = Adw.PreferencesGroup()
-        root.append(self._custom_sc_grp)
-        self._reload_custom_shortcuts()
-
-        return self._wrap_scroll(root)
-
-    def _reload_input_sources(self) -> None:
-        for w in self._src_rows:
-            self._src_grp.remove(w)
-        self._src_rows.clear()
-        srcs = get_input_sources()
-        name_map = dict(COMMON_INPUT_LAYOUTS)
-        for idx, (stype, code) in enumerate(srcs):
-            r = Adw.ActionRow(title=name_map.get(code, code.upper()), subtitle=f"{stype}:{code}")
-            if len(srcs) > 1:
-                b_del = Gtk.Button(icon_name=safe_icon(["user-trash-symbolic", "edit-delete-symbolic"]))
-                b_del.add_css_class("flat")
-                b_del.set_valign(Gtk.Align.CENTER)
-                b_del.connect("clicked", lambda _b, i=idx: self._remove_input_source(i))
-                r.add_suffix(b_del)
-            self._src_grp.add(r)
-            self._src_rows.append(r)
-
-    def _remove_input_source(self, idx: int) -> None:
-        srcs = get_input_sources()
-        if len(srcs) > 1 and 0 <= idx < len(srcs):
-            srcs.pop(idx)
-            set_input_sources(srcs)
-            self._reload_input_sources()
-
-    def _open_add_input_source_dialog(self) -> None:
-        combo = Gtk.DropDown.new_from_strings([lbl for _c, lbl in COMMON_INPUT_LAYOUTS])
-
-        def _handle(resp: str) -> None:
-            if resp != "add":
-                return
-            code = COMMON_INPUT_LAYOUTS[int(combo.get_selected())][0]
-            srcs = get_input_sources()
-            if ("xkb", code) not in srcs:
-                srcs.append(("xkb", code))
-                set_input_sources(srcs)
-                self._reload_input_sources()
-
-        if hasattr(Adw, "AlertDialog"):
-            dlg = Adw.AlertDialog.new(t("dev_input_src_add"), t("dev_input_src_hint"))
-            dlg.set_extra_child(combo)
-            dlg.add_response("cancel", t("btn_cancel"))
-            dlg.add_response("add", t("btn_add"))
-            dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
-            dlg.connect("response", lambda _d, r: _handle(r))
-            dlg.present(self._parent_window)
-
-    def _reload_custom_shortcuts(self) -> None:
-        for w in self._custom_sc_rows:
-            self._custom_sc_grp.remove(w)
-        self._custom_sc_rows.clear()
-        for sc in list_custom_keybindings():
-            r = Adw.ActionRow()
-            r.set_use_markup(False)
-            r.set_title(sc["name"] or sc["command"])
-            r.set_subtitle(f"{sc['binding']} • {sc['command']}")
-            b_del = Gtk.Button(icon_name=safe_icon(["user-trash-symbolic", "edit-delete-symbolic"]))
-            b_del.add_css_class("flat")
-            b_del.set_valign(Gtk.Align.CENTER)
-            b_del.connect("clicked", lambda _b, p=sc["path"]: (remove_custom_keybinding(p), self._reload_custom_shortcuts()))
-            r.add_suffix(b_del)
-            self._custom_sc_grp.add(r)
-            self._custom_sc_rows.append(r)
-
-    def _open_add_shortcut_dialog(self) -> None:
-        bx = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        n_e = Gtk.Entry(placeholder_text=t("dev_shortcut_name"))
-        c_e = Gtk.Entry(placeholder_text=t("dev_shortcut_cmd"))
-        a_e = Gtk.Entry(placeholder_text=t("dev_shortcut_accel"))
-        bx.append(n_e)
-        bx.append(c_e)
-        bx.append(a_e)
-
-        def _handle(resp: str) -> None:
-            if resp != "add":
-                return
-            if n_e.get_text().strip() and c_e.get_text().strip() and a_e.get_text().strip():
-                add_custom_keybinding(n_e.get_text(), c_e.get_text(), a_e.get_text())
-                self._reload_custom_shortcuts()
-
-        if hasattr(Adw, "AlertDialog"):
-            dlg = Adw.AlertDialog.new(t("dev_shortcut_custom_add"), "")
-            dlg.set_extra_child(bx)
-            dlg.add_response("cancel", t("btn_cancel"))
-            dlg.add_response("add", t("btn_add"))
-            dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
-            dlg.connect("response", lambda _d, r: _handle(r))
-            dlg.present(self._parent_window)
-
-    # ------------------------------------------------------------------
-    # Tab 3: Printers (CUPS)
+    # Tab 2: Printers (CUPS)
     # ------------------------------------------------------------------
     def _build_printers_tab(self) -> Gtk.ScrolledWindow:
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
@@ -553,11 +383,7 @@ class DevicesPage(Gtk.Box):
         return self._wrap_scroll(root)
 
     def _reload_printers_async(self) -> None:
-        def _worker() -> None:
-            prts = list_cups_printers()
-            GLib.idle_add(self._apply_printers, prts)
-
-        threading.Thread(target=_worker, daemon=True).start()
+        submit_bg(lambda: GLib.idle_add(self._apply_printers, list_cups_printers()))
 
     def _apply_printers(self, prts: list[dict[str, Any]]) -> bool:
         for w in self._printer_rows:

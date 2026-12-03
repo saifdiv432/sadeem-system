@@ -27,6 +27,7 @@ from utils import (
     gsettings_has_key,
     open_gsettings,
     safe_icon,
+    submit_bg,
 )
 
 SLEEP_TIMEOUTS = (900, 1800, 3600, 7200, 0)
@@ -196,7 +197,7 @@ class PowerPage(Gtk.ScrolledWindow):
             prof_ok, active_prof, avail_profs = get_active_power_profile()
             GLib.idle_add(self._apply_state, bat, devs, prof_ok, active_prof, avail_profs)
 
-        threading.Thread(target=_worker, daemon=True).start()
+        submit_bg(_worker)
 
     def _apply_state(
         self,
