@@ -16,9 +16,12 @@ from backends.sound_backend import (
     get_default_sink_and_source,
     has_pactl,
     list_app_streams,
+    list_cards,
     list_sinks,
     list_sources,
+    play_speaker_test_channel,
     set_app_stream_volume,
+    set_card_profile,
     set_default_sink,
     set_default_source,
     set_sink_mute,
@@ -42,6 +45,9 @@ class SoundPage(Gtk.ScrolledWindow):
         self._syncing = False
         self._sinks: list[dict[str, Any]] = []
         self._sources: list[dict[str, Any]] = []
+        self._cards: dict[str, dict[str, Any]] = {}
+        self._cur_profiles: list[dict[str, Any]] = []
+        self._cur_card_name: str = ""
         self._app_rows: list[Gtk.Widget] = []
 
         clamp = Adw.Clamp()
@@ -67,6 +73,25 @@ class SoundPage(Gtk.ScrolledWindow):
         self._out_combo = Adw.ComboRow(title=t("snd_out_device"))
         self._out_combo.connect("notify::selected", self._on_out_device_changed)
         out_grp.add(self._out_combo)
+
+        self._profile_combo = Adw.ComboRow(title=t("snd_profile_title"), subtitle=t("snd_profile_desc"))
+        self._profile_combo.connect("notify::selected", self._on_profile_changed)
+        self._profile_combo.set_visible(False)
+        out_grp.add(self._profile_combo)
+
+        test_row = Adw.ActionRow(title=t("snd_test_title"), subtitle=t("snd_test_desc"))
+        test_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        test_box.set_valign(Gtk.Align.CENTER)
+        b_tl = Gtk.Button(label=t("snd_test_left"))
+        b_tl.add_css_class("pill")
+        b_tl.connect("clicked", lambda _b: play_speaker_test_channel("left"))
+        b_tr = Gtk.Button(label=t("snd_test_right"))
+        b_tr.add_css_class("pill")
+        b_tr.connect("clicked", lambda _b: play_speaker_test_channel("right"))
+        test_box.append(b_tl)
+        test_box.append(b_tr)
+        test_row.add_suffix(test_box)
+        out_grp.add(test_row)
 
         self._out_adj = Gtk.Adjustment(value=50, lower=0, upper=max_vol, step_increment=2, page_increment=10)
         self._out_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=self._out_adj, draw_value=False)
@@ -166,8 +191,9 @@ class SoundPage(Gtk.ScrolledWindow):
             def_sink, def_src = get_default_sink_and_source()
             sinks = list_sinks()
             sources = list_sources()
+            cards = list_cards()
             streams = list_app_streams()
-            GLib.idle_add(self._apply_audio_state, def_sink, def_src, sinks, sources, streams)
+            GLib.idle_add(self._apply_audio_state, def_sink, def_src, sinks, sources, cards, streams)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -177,10 +203,12 @@ class SoundPage(Gtk.ScrolledWindow):
         def_src: str,
         sinks: list[dict[str, Any]],
         sources: list[dict[str, Any]],
+        cards: dict[str, dict[str, Any]],
         streams: list[dict[str, Any]],
     ) -> bool:
         self._sinks = sinks
         self._sources = sources
+        self._cards = cards
         self._syncing = True
         try:
             sink_labels = [s.get("description") or s["name"] for s in sinks] or ["-"]
@@ -193,6 +221,7 @@ class SoundPage(Gtk.ScrolledWindow):
                 self._out_lbl.set_text(f"{cur['volume']}%")
                 self._out_mute_row.set_active(bool(cur["mute"]))
                 self._bal_scale.set_value(float(cur["balance"]))
+                self._sync_profile_dropdown(cur.get("card_name", ""))
 
             src_labels = [s.get("description") or s["name"] for s in sources] or ["-"]
             self._in_combo.set_model(Gtk.StringList.new(src_labels))
@@ -242,6 +271,39 @@ class SoundPage(Gtk.ScrolledWindow):
 
     def _run_bg(self, fn: Callable[[], Any]) -> None:
         threading.Thread(target=fn, daemon=True).start()
+
+    def _sync_profile_dropdown(self, card_name: str) -> None:
+        card = self._cards.get(card_name) if card_name else None
+        if not card:
+            self._cur_card_name = ""
+            self._cur_profiles = []
+            self._profile_combo.set_visible(False)
+            return
+        active = card.get("active_profile", "")
+        profs = [
+            p for p in card.get("profiles", [])
+            if p.get("available") and (p["name"] != "off" or p["name"] == active)
+        ]
+        if len(profs) <= 1:
+            self._cur_card_name = ""
+            self._cur_profiles = []
+            self._profile_combo.set_visible(False)
+            return
+        self._cur_card_name = card_name
+        self._cur_profiles = profs
+        self._profile_combo.set_model(Gtk.StringList.new([p["label"] for p in profs]))
+        p_idx = next((i for i, p in enumerate(profs) if p["name"] == active), 0)
+        self._profile_combo.set_selected(p_idx)
+        self._profile_combo.set_visible(True)
+
+    def _on_profile_changed(self, combo: Adw.ComboRow, _pspec: Any) -> None:
+        if self._syncing or not self._cur_card_name:
+            return
+        idx = int(combo.get_selected())
+        if 0 <= idx < len(self._cur_profiles):
+            prof_key = self._cur_profiles[idx]["name"]
+            card_nm = self._cur_card_name
+            self._run_bg(lambda: (set_card_profile(card_nm, prof_key), GLib.idle_add(lambda: (self._refresh_async(), False)[1])))
 
     def _current_sink_name(self) -> Optional[str]:
         idx = int(self._out_combo.get_selected())

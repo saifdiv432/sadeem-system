@@ -55,6 +55,7 @@ from backends.background_updater import (  # noqa: E402
     wait_for_network_recovery,
 )
 from backends.bluetooth_backend import (  # noqa: E402
+    classify_bluetooth_device_type,
     parse_bluetoothctl_devices,
     parse_bluetoothctl_info,
     validate_mac_address,
@@ -64,6 +65,8 @@ from backends.input_backend import parse_lpstat_printers  # noqa: E402
 from backends.network_backend import (  # noqa: E402
     DNS_PRESETS,
     apply_dns_preset,
+    apply_wifi_connection_settings,
+    connect_hidden_wifi,
     get_wifi_connection_details,
     parse_nmcli_ethernet_devices,
     parse_nmcli_saved_connections,
@@ -73,8 +76,10 @@ from backends.network_backend import (  # noqa: E402
 from backends.power_backend import parse_upower_devices, read_battery_health  # noqa: E402
 from backends.qr_code import encode_qr_matrix, format_wifi_qr_payload  # noqa: E402
 from backends.sound_backend import (  # noqa: E402
+    parse_pactl_cards,
     parse_pactl_devices,
     parse_pactl_sink_inputs,
+    set_card_profile,
     set_sink_volume_and_balance,
 )
 from backends.system_backend import (  # noqa: E402
@@ -559,6 +564,88 @@ class TestCLII18nAndBackends(unittest.TestCase):
             svg_hover = render_illustration_svg(key, phase=0.5, dark=False, accent="#135d66")
             self.assertIn("<svg", svg_idle)
             self.assertIn("</svg>", svg_hover)
+
+    def test_deep_polish_wifi5_bluetooth_audio_profiles_upower_and_rtl_hotcorner(self):
+        # 1. Hidden Wi-Fi & 5-tab settings modification
+        recorded = []
+
+        def _net_runner(cmd, **_kw):
+            recorded.append(list(cmd))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        ok_h, _ = connect_hidden_wifi("SecretOffice", "wpa", "Pass1234", runner=_net_runner)
+        self.assertTrue(ok_h)
+        self.assertIn(["nmcli", "device", "wifi", "connect", "SecretOffice", "hidden", "yes", "password", "Pass1234"], recorded)
+
+        ok_m, _ = apply_wifi_connection_settings(
+            "uuid-1",
+            {
+                "autoconnect": True,
+                "shared_users": True,
+                "metered": True,
+                "ssid": "Studio5G",
+                "bssid": "AA:BB:CC:DD:EE:FF",
+                "cloned_mac": "random",
+                "mtu": 1480,
+                "ipv4_method": "manual",
+                "ipv4_addr_cfg": "192.168.10.25",
+                "ipv4_prefix_cfg": "24",
+                "ipv4_gateway_cfg": "192.168.10.1",
+                "ipv4_dns_auto": False,
+                "ipv4_dns_cfg": "1.1.1.1",
+                "ipv4_dns_search": "corp.local",
+                "ipv6_method": "disabled",
+                "key_mgmt": "sae",
+                "password": "StrongPassword",
+            },
+            runner=_net_runner,
+        )
+        self.assertTrue(ok_m)
+        mod_cmd = recorded[-1]
+        self.assertIn("ipv4.addresses", mod_cmd)
+        self.assertIn("192.168.10.25/24", mod_cmd)
+        self.assertIn("802-11-wireless.mtu", mod_cmd)
+        self.assertIn("1480", mod_cmd)
+        self.assertIn("sae", mod_cmd)
+
+        # 2. Bluetooth audio classification & UPower auxiliary isolation
+        bt_info = parse_bluetoothctl_info("Paired: yes\nConnected: yes\nIcon: audio-headset\nUUID: Audio Sink\n")
+        self.assertTrue(bt_info["is_audio"])
+        self.assertEqual(classify_bluetooth_device_type(bt_info["icon"], bt_info["is_audio"]), "bt_type_headset")
+
+        upower_sample = (
+            "Device: /org/freedesktop/UPower/devices/battery_BAT1\n"
+            "  model: InternalBat\n  percentage: 98%\n  state: charging\n"
+            "Device: /org/freedesktop/UPower/devices/headset_dev_28_52_E0_0D_91_F7\n"
+            "  native-path: /org/bluez/hci0/dev_28_52_E0_0D_91_F7\n"
+            "  model: oraimo Necklace Lite\n  percentage: 100%\n  state: unknown\n"
+        )
+        aux = parse_upower_devices(upower_sample)
+        self.assertEqual(len(aux), 1)
+        self.assertEqual(aux[0]["name"], "oraimo Necklace Lite")
+        self.assertEqual(aux[0]["percentage"], "100%")
+        self.assertEqual(aux[0]["state"], "")
+
+        # 3. Sound cards & codecs parser (`pactl list cards`)
+        card_out = (
+            "Card #521\n"
+            "\tName: bluez_card.28_52_E0_0D_91_F7\n"
+            "\tProfiles:\n"
+            "\t\ta2dp-sink: High Fidelity Playback (A2DP Sink, codec AAC) (sinks: 1, sources: 0, priority: 133, available: yes)\n"
+            "\t\theadset-head-unit: Headset Head Unit (HSP/HFP, codec mSBC) (sinks: 1, sources: 1, priority: 6, available: yes)\n"
+            "\tActive Profile: a2dp-sink\n"
+        )
+        cards = parse_pactl_cards(card_out)
+        self.assertIn("bluez_card.28_52_E0_0D_91_F7", cards)
+        self.assertEqual(cards["bluez_card.28_52_E0_0D_91_F7"]["active_profile"], "a2dp-sink")
+        self.assertEqual(len(cards["bluez_card.28_52_E0_0D_91_F7"]["profiles"]), 2)
+        self.assertTrue(set_card_profile("bluez_card.28_52_E0_0D_91_F7", "headset-head-unit", runner=_net_runner))
+
+        # 4. RTL vs LTR Hot Corner vector orientation
+        svg_ltr = render_illustration_svg("hot_corner", phase=0.5, rtl=False)
+        svg_rtl = render_illustration_svg("hot_corner", phase=0.5, rtl=True)
+        self.assertIn('cx="6"', svg_ltr)
+        self.assertIn('cx="174"', svg_rtl)
 
 
 class TestGtk4SettingsWindowAndPages(unittest.TestCase):

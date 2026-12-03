@@ -55,7 +55,13 @@ def parse_bluetoothctl_devices(raw_stdout: str) -> list[dict[str, str]]:
 
 
 def parse_bluetoothctl_info(raw_stdout: str) -> dict[str, Any]:
-    out: dict[str, Any] = {"paired": False, "connected": False, "trusted": False, "icon": "bluetooth-symbolic"}
+    out: dict[str, Any] = {
+        "paired": False,
+        "connected": False,
+        "trusted": False,
+        "icon": "bluetooth-symbolic",
+        "is_audio": False,
+    }
     for line in (raw_stdout or "").splitlines():
         s = line.strip()
         if s.startswith("Paired:"):
@@ -68,7 +74,29 @@ def parse_bluetoothctl_info(raw_stdout: str) -> dict[str, Any]:
             icon_val = s.split(":", 1)[1].strip()
             if icon_val:
                 out["icon"] = f"{icon_val}-symbolic" if not icon_val.endswith("-symbolic") else icon_val
+                if any(tok in icon_val.lower() for tok in ("audio", "headset", "headphone", "speaker")):
+                    out["is_audio"] = True
+        elif s.startswith("UUID:"):
+            low = s.lower()
+            if any(tok in low for tok in ("audio", "a2dp", "handsfree", "headset", "avrcp")):
+                out["is_audio"] = True
     return out
+
+
+def classify_bluetooth_device_type(icon_name: str, is_audio: bool = False) -> str:
+    """Return translation key suffix describing a Bluetooth device category."""
+    low = (icon_name or "").lower()
+    if "headphone" in low or "headset" in low:
+        return "bt_type_headset"
+    if "speaker" in low or "audio" in low or is_audio:
+        return "bt_type_audio"
+    if "mouse" in low:
+        return "bt_type_mouse"
+    if "keyboard" in low:
+        return "bt_type_keyboard"
+    if "phone" in low:
+        return "bt_type_phone"
+    return "bt_type_other"
 
 
 def list_bluetooth_devices(*, scan_first: bool = False, runner: Optional[Callable[..., Any]] = None) -> list[dict[str, Any]]:
@@ -91,6 +119,7 @@ def list_bluetooth_devices(*, scan_first: bool = False, runner: Optional[Callabl
             "connected": bool(info.get("connected")),
             "trusted": bool(info.get("trusted")),
             "icon": str(info.get("icon") or "bluetooth-symbolic"),
+            "is_audio": bool(info.get("is_audio")),
         })
     return sorted(results, key=lambda d: (0 if d["connected"] else (1 if d["paired"] else 2), d["name"].lower()))
 

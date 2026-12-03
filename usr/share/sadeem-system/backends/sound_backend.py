@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from typing import Any, Callable, Optional
 
-from utils import run_command
+from utils import launch_detached, run_command
 
 APP_ID_RE = re.compile(r"^\d+$")
 
@@ -40,6 +41,7 @@ def parse_pactl_devices(raw_stdout: str) -> list[dict[str, Any]]:
                 "volume": 50,
                 "balance": 0.0,
                 "is_monitor": False,
+                "card_name": "",
             }
             continue
         if cur is None:
@@ -51,6 +53,8 @@ def parse_pactl_devices(raw_stdout: str) -> list[dict[str, Any]]:
                 cur["is_monitor"] = True
         elif s.startswith("Description:"):
             cur["description"] = s.split(":", 1)[1].strip()
+        elif s.startswith("device.name = "):
+            cur["card_name"] = s.split("=", 1)[1].strip().strip('"')
         elif s.startswith("Mute:"):
             cur["mute"] = s.split(":", 1)[1].strip().lower() == "yes"
         elif s.startswith("Volume:"):
@@ -203,3 +207,91 @@ def set_app_stream_volume(stream_idx: str, volume_pct: int, *, runner: Optional[
         runner=runner,
         env_c=True,
     ).returncode == 0
+
+
+_PROFILE_LINE_RE = re.compile(
+    r"^([A-Za-z0-9_.:+-]+):\s+(.+?)\s+\(sinks:\s*\d+,\s*sources:\s*\d+.*?available:\s*(yes|no)\)\s*$"
+)
+
+
+def parse_pactl_cards(raw_stdout: str) -> dict[str, dict[str, Any]]:
+    """Parse `pactl list cards` (LC_ALL=C) keyed by card Name (matching sink `device.name`)."""
+    cards: dict[str, dict[str, Any]] = {}
+    cur: Optional[dict[str, Any]] = None
+    in_profiles = False
+
+    for line in (raw_stdout or "").splitlines():
+        s = line.strip()
+        if line.startswith("Card #"):
+            if cur is not None and cur.get("name"):
+                cards[cur["name"]] = cur
+            cur = {
+                "index": s.split("#", 1)[1].strip(),
+                "name": "",
+                "active_profile": "",
+                "profiles": [],
+            }
+            in_profiles = False
+            continue
+        if cur is None:
+            continue
+        if s.startswith("Name:") and not cur["name"]:
+            cur["name"] = s.split(":", 1)[1].strip()
+        elif s.startswith("Profiles:"):
+            in_profiles = True
+        elif s.startswith("Active Profile:"):
+            in_profiles = False
+            cur["active_profile"] = s.split(":", 1)[1].strip()
+        elif s.startswith("Ports:") or s.startswith("Properties:"):
+            in_profiles = False
+        elif in_profiles:
+            m = _PROFILE_LINE_RE.match(s)
+            if m:
+                pkey, plabel, pavail = m.group(1), m.group(2).strip(), m.group(3)
+                cur["profiles"].append({
+                    "name": pkey,
+                    "label": plabel,
+                    "available": pavail == "yes",
+                })
+
+    if cur is not None and cur.get("name"):
+        cards[cur["name"]] = cur
+    return cards
+
+
+def list_cards(*, runner: Optional[Callable[..., Any]] = None) -> dict[str, dict[str, Any]]:
+    res = run_command(["pactl", "list", "cards"], timeout=8, runner=runner, env_c=True)
+    return parse_pactl_cards(res.stdout or "") if res.returncode == 0 else {}
+
+
+def set_card_profile(card_name: str, profile_name: str, *, runner: Optional[Callable[..., Any]] = None) -> bool:
+    if not card_name or not profile_name:
+        return False
+    return run_command(
+        ["pactl", "set-card-profile", card_name, profile_name],
+        timeout=8,
+        runner=runner,
+        env_c=True,
+    ).returncode == 0
+
+
+def play_speaker_test_channel(channel: str = "left") -> bool:
+    """Play left/right stereo speaker test clip using system sound assets."""
+    stereo_dir = "/usr/share/sounds/freedesktop/stereo"
+    if channel == "right":
+        candidates = ("audio-channel-front-right.oga", "audio-channel-side-right.oga", "bell.oga")
+        test_id = "audio-channel-front-right"
+    else:
+        candidates = ("audio-channel-front-left.oga", "audio-channel-side-left.oga", "bell.oga")
+        test_id = "audio-channel-front-left"
+
+    for fname in candidates:
+        fpath = os.path.join(stereo_dir, fname)
+        if os.path.isfile(fpath):
+            for player in ("pw-play", "paplay"):
+                if shutil.which(player):
+                    if launch_detached([player, fpath]):
+                        return True
+    if shutil.which("canberra-gtk-play"):
+        return launch_detached(["canberra-gtk-play", "-i", test_id])
+    return False

@@ -67,7 +67,9 @@ class AppsPage(Gtk.ScrolledWindow):
         self._parent_window = parent_window
         self._on_toast = on_toast
         self._autostart_rows: list[Gtk.Widget] = []
-        self._installed_rows: list[tuple[Adw.ActionRow, str]] = []
+        self._installed_items: list[dict[str, Any]] = []
+        self._installed_rows: list[tuple[Adw.ActionRow, str, int]] = []
+        self._show_all_row: Optional[Adw.ActionRow] = None
 
         clamp = Adw.Clamp()
         clamp.set_maximum_size(720)
@@ -82,9 +84,9 @@ class AppsPage(Gtk.ScrolledWindow):
         root.set_margin_end(18)
         clamp.set_child(root)
 
-        # 1. Installed Applications (Searchable list -> clean Per-App Details Dialog)
-        inst_grp = Adw.PreferencesGroup(title=t("apps_installed_grp"), description=t("apps_installed_desc"))
-        root.append(inst_grp)
+        # 1. Installed Applications (no nested scrollbox: live count + first 6 + Show All (X) subpage)
+        self._inst_grp = Adw.PreferencesGroup(title=t("apps_installed_grp"), description=t("apps_installed_desc"))
+        root.append(self._inst_grp)
 
         self._inst_search = Gtk.SearchEntry()
         self._inst_search.set_placeholder_text(t("apps_installed_search"))
@@ -96,21 +98,7 @@ class AppsPage(Gtk.ScrolledWindow):
         self._inst_search.set_margin_bottom(6)
         self._inst_search.set_margin_start(6)
         self._inst_search.set_margin_end(6)
-        inst_grp.add(search_row)
-
-        self._inst_list = Gtk.ListBox()
-        self._inst_list.add_css_class("boxed-list")
-        self._inst_list.set_selection_mode(Gtk.SelectionMode.NONE)
-        inst_scroll = Gtk.ScrolledWindow()
-        inst_scroll.set_min_content_height(260)
-        inst_scroll.set_max_content_height(340)
-        inst_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        inst_scroll.set_child(self._inst_list)
-
-        list_container = Adw.PreferencesRow()
-        list_container.set_activatable(False)
-        list_container.set_child(inst_scroll)
-        inst_grp.add(list_container)
+        self._inst_grp.add(search_row)
         self._load_installed_apps_async()
 
         # 2. Default Applications
@@ -190,37 +178,108 @@ class AppsPage(Gtk.ScrolledWindow):
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _make_app_row(self, item: dict[str, Any]) -> Adw.ActionRow:
+        src_txt = t("apps_type_flatpak") if item["is_flatpak"] else t("apps_type_system")
+        sub = f"{src_txt} • {item['description']}" if item["description"] else src_txt
+        row = _safe_action_row(item["name"], sub)
+        gicon = item.get("gicon")
+        img = Gtk.Image.new_from_gicon(gicon) if gicon is not None else Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+        img.set_pixel_size(32)
+        row.add_prefix(img)
+        chev = Gtk.Image.new_from_icon_name(safe_icon(["go-next-symbolic"]))
+        chev.add_css_class("dim-label")
+        row.add_suffix(chev)
+        row.set_activatable(True)
+        row.connect("activated", lambda _r, app_dict=item: self._open_app_details_dialog(app_dict))
+        return row
+
     def _render_installed_apps(self, items: list[dict[str, Any]]) -> bool:
-        while True:
-            first = self._inst_list.get_first_child()
-            if first is None:
-                break
-            self._inst_list.remove(first)
+        for row, _hay, _idx in self._installed_rows:
+            self._inst_grp.remove(row)
         self._installed_rows.clear()
+        if self._show_all_row is not None:
+            self._inst_grp.remove(self._show_all_row)
+            self._show_all_row = None
 
-        for item in items:
-            src_txt = t("apps_type_flatpak") if item["is_flatpak"] else t("apps_type_system")
-            sub = f"{src_txt} • {item['description']}" if item["description"] else src_txt
-            row = _safe_action_row(item["name"], sub)
-            gicon = item.get("gicon")
-            img = Gtk.Image.new_from_gicon(gicon) if gicon is not None else Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
-            img.set_pixel_size(32)
-            row.add_prefix(img)
+        self._installed_items = list(items)
+        total = len(items)
+        self._inst_grp.set_title(t("apps_installed_count", count=total))
 
-            chev = Gtk.Image.new_from_icon_name(safe_icon(["go-next-symbolic"]))
-            chev.add_css_class("dim-label")
-            row.add_suffix(chev)
-            row.set_activatable(True)
-            row.connect("activated", lambda _r, app_dict=item: self._open_app_details_dialog(app_dict))
-            self._inst_list.append(row)
-            self._installed_rows.append((row, f"{item['name']} {item['id']} {item['description']}".lower()))
+        for idx, item in enumerate(items):
+            row = self._make_app_row(item)
+            self._inst_grp.add(row)
+            self._installed_rows.append((row, f"{item['name']} {item['id']} {item['description']}".lower(), idx))
+
+        if total > 6:
+            all_row = _safe_action_row(t("apps_show_all_btn", count=total))
+            all_row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon(["view-app-grid-symbolic", "application-x-executable-symbolic"])))
+            all_row.add_suffix(Gtk.Image.new_from_icon_name(safe_icon(["go-next-symbolic"])))
+            all_row.set_activatable(True)
+            all_row.connect("activated", lambda _r: self._open_all_apps_dialog())
+            self._inst_grp.add(all_row)
+            self._show_all_row = all_row
+
         self._filter_installed_apps(self._inst_search)
         return False
 
     def _filter_installed_apps(self, entry: Gtk.SearchEntry, *_args: Any) -> None:
         q = (entry.get_text() or "").strip().lower()
-        for row, hay in self._installed_rows:
-            row.set_visible((not q) or (q in hay))
+        for row, hay, idx in self._installed_rows:
+            if not q:
+                row.set_visible(idx < 6)
+            else:
+                row.set_visible(q in hay)
+        if self._show_all_row is not None:
+            self._show_all_row.set_visible(not q and len(self._installed_items) > 6)
+
+    def _open_all_apps_dialog(self) -> None:
+        total = len(self._installed_items)
+        root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root_box.set_margin_top(12)
+        root_box.set_margin_bottom(16)
+        root_box.set_margin_start(14)
+        root_box.set_margin_end(14)
+
+        search_e = Gtk.SearchEntry()
+        search_e.set_placeholder_text(t("apps_installed_search"))
+        root_box.append(search_e)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        listbox = Gtk.ListBox()
+        listbox.add_css_class("boxed-list")
+        listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        scroll.set_child(listbox)
+        root_box.append(scroll)
+
+        rows: list[tuple[Adw.ActionRow, str]] = []
+        for item in self._installed_items:
+            row = self._make_app_row(item)
+            listbox.append(row)
+            rows.append((row, f"{item['name']} {item['id']} {item['description']}".lower()))
+
+        def _filt(e: Gtk.SearchEntry, *_a: Any) -> None:
+            q = (e.get_text() or "").strip().lower()
+            for r, h in rows:
+                r.set_visible((not q) or (q in h))
+
+        search_e.connect("notify::text", _filt)
+
+        if hasattr(Adw, "Dialog"):
+            dlg = Adw.Dialog()
+            dlg.set_title(t("apps_installed_count", count=total))
+            dlg.set_content_width(520)
+            dlg.set_content_height(600)
+            tb = Adw.ToolbarView()
+            tb.add_top_bar(Adw.HeaderBar())
+            tb.set_content(root_box)
+            dlg.set_child(tb)
+            dlg.present(self._parent_window)
+        else:
+            legacy = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=t("apps_installed_count", count=total))
+            legacy.set_extra_child(root_box)
+            legacy.add_response("close", t("btn_ok"))
+            legacy.present()
 
     def _open_app_details_dialog(self, item: dict[str, Any]) -> None:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)

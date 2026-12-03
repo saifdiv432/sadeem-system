@@ -104,10 +104,19 @@ class PowerPage(Gtk.ScrolledWindow):
         root.append(self._bat_grp)
 
         self._charge_row = Adw.ActionRow(title=t("pwr_bat_charge"), subtitle="...")
+        charge_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        charge_box.set_valign(Gtk.Align.CENTER)
         self._charge_bar = Gtk.ProgressBar()
-        self._charge_bar.set_size_request(130, -1)
+        self._charge_bar.add_css_class("sadeem-battery-bar")
+        self._charge_bar.set_size_request(150, -1)
         self._charge_bar.set_valign(Gtk.Align.CENTER)
-        self._charge_row.add_suffix(self._charge_bar)
+        self._charge_pct_lbl = Gtk.Label(label="--%")
+        self._charge_pct_lbl.add_css_class("title-3")
+        self._charge_pct_lbl.add_css_class("numeric")
+        self._charge_pct_lbl.set_valign(Gtk.Align.CENTER)
+        charge_box.append(self._charge_bar)
+        charge_box.append(self._charge_pct_lbl)
+        self._charge_row.add_suffix(charge_box)
         self._bat_grp.add(self._charge_row)
 
         self._health_row = Adw.ActionRow(title=t("pwr_bat_health"), subtitle="...")
@@ -203,13 +212,27 @@ class PowerPage(Gtk.ScrolledWindow):
             if bat is None:
                 self._charge_row.set_subtitle(t("pwr_bat_none"))
                 self._charge_bar.set_visible(False)
+                self._charge_pct_lbl.set_visible(False)
                 self._health_row.set_visible(False)
                 self._cycles_row.set_visible(False)
                 self._limit_row.set_visible(False)
             else:
                 cap = int(bat["capacity"])
-                self._charge_row.set_subtitle(f"{cap}% • {bat['status']}")
+                raw_st = str(bat.get("status") or "").strip().lower()
+                st_map = {
+                    "full": t("pwr_state_full"),
+                    "fully-charged": t("pwr_state_full"),
+                    "charging": t("pwr_state_charging"),
+                    "discharging": t("pwr_state_discharging"),
+                    "not charging": t("pwr_state_not_charging"),
+                    "pending-charge": t("pwr_state_not_charging"),
+                }
+                st_lbl = st_map.get(raw_st, t("pwr_state_unknown"))
+                self._charge_row.set_subtitle(st_lbl)
+                self._charge_bar.set_visible(True)
                 self._charge_bar.set_fraction(max(0.0, min(1.0, cap / 100.0)))
+                self._charge_pct_lbl.set_visible(True)
+                self._charge_pct_lbl.set_text(f"{cap}%")
                 self._health_row.set_visible(bat["health_pct"] is not None)
                 self._health_row.set_subtitle(f"{bat['health_pct']}%" if bat["health_pct"] is not None else "-")
                 if bat.get("cycles") and int(bat["cycles"]) > 0:
@@ -245,8 +268,20 @@ class PowerPage(Gtk.ScrolledWindow):
             self._devs_grp.add(empty)
             self._dev_rows.append(empty)
         else:
+            dev_state_map = {
+                "charging": t("pwr_state_charging"),
+                "discharging": t("pwr_state_discharging"),
+                "fully-charged": t("pwr_state_full"),
+                "pending-charge": t("pwr_state_not_charging"),
+            }
             for d in devs:
-                r = Adw.ActionRow(title=d["name"], subtitle=f"{d['percentage']} ({d['state']})")
+                raw_dst = str(d.get("state") or "").strip().lower()
+                st_txt = dev_state_map.get(raw_dst, "")
+                sub = f"{d['percentage']} • {st_txt}" if st_txt else d["percentage"]
+                r = Adw.ActionRow()
+                r.set_use_markup(False)
+                r.set_title(d["name"])
+                r.set_subtitle(sub)
                 r.add_prefix(Gtk.Image.new_from_icon_name(safe_icon(["battery-good-symbolic"])))
                 self._devs_grp.add(r)
                 self._dev_rows.append(r)

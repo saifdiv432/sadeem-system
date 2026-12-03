@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from typing import Any, Callable, Optional
 
@@ -174,6 +175,24 @@ def connect_wifi(ssid: str, password: Optional[str] = None, *, runner: Optional[
     return res.returncode == 0, (res.stderr or res.stdout or "").strip()
 
 
+def connect_hidden_wifi(
+    ssid: str,
+    security: str = "wpa",
+    password: Optional[str] = None,
+    *,
+    runner: Optional[Callable[..., Any]] = None,
+) -> tuple[bool, str]:
+    """Connect to a hidden Wi-Fi network by SSID and optional security/password."""
+    clean_ssid = (ssid or "").strip()
+    if not clean_ssid:
+        return False, "Empty SSID"
+    cmd = ["nmcli", "device", "wifi", "connect", clean_ssid, "hidden", "yes"]
+    if security and security != "none" and password:
+        cmd.extend(["password", password])
+    res = run_command(cmd, timeout=25, runner=runner, env_c=True)
+    return res.returncode == 0, (res.stderr or res.stdout or "").strip()
+
+
 def disconnect_wifi_ssid(ssid: str, *, runner: Optional[Callable[..., Any]] = None) -> bool:
     res = run_command(["nmcli", "connection", "down", ssid], timeout=12, runner=runner, env_c=True)
     return res.returncode == 0
@@ -259,7 +278,27 @@ def get_wifi_connection_details(
                 "nmcli",
                 "-t",
                 "-f",
-                "connection.interface-name,connection.autoconnect,connection.metered,802-11-wireless.ssid,802-11-wireless-security.key-mgmt,GENERAL.DEVICES",
+                ",".join([
+                    "connection.interface-name",
+                    "connection.autoconnect",
+                    "connection.permissions",
+                    "connection.metered",
+                    "802-11-wireless.ssid",
+                    "802-11-wireless.bssid",
+                    "802-11-wireless.cloned-mac-address",
+                    "802-11-wireless.mtu",
+                    "ipv4.method",
+                    "ipv4.addresses",
+                    "ipv4.gateway",
+                    "ipv4.dns",
+                    "ipv4.ignore-auto-dns",
+                    "ipv4.dns-search",
+                    "ipv6.method",
+                    "ipv6.dns",
+                    "ipv6.ignore-auto-dns",
+                    "802-11-wireless-security.key-mgmt",
+                    "GENERAL.DEVICES",
+                ]),
                 "connection",
                 "show",
                 resolved_uuid,
@@ -315,11 +354,17 @@ def get_wifi_connection_details(
     key_mgmt = _first(con_kv, "802-11-wireless-security.key-mgmt")
     sec_str = security or key_mgmt or "-"
     autoconnect = (_first(con_kv, "connection.autoconnect").lower() != "no")
+    shared_users = not bool(_first(con_kv, "connection.permissions"))
     metered = (_first(con_kv, "connection.metered").lower() == "yes")
-    psk = get_saved_wifi_password(resolved_uuid or ssid, runner=runner) if ("wpa" in sec_str.lower() or "wep" in sec_str.lower() or key_mgmt) else ""
+    psk = get_saved_wifi_password(resolved_uuid or ssid, runner=runner) if ("wpa" in sec_str.lower() or "wep" in sec_str.lower() or "sae" in key_mgmt.lower() or key_mgmt) else ""
+
+    raw_mtu = _first(con_kv, "802-11-wireless.mtu")
+    mtu_val = 0 if (not raw_mtu or raw_mtu == "auto") else int(raw_mtu) if raw_mtu.isdigit() else 0
+    raw_ip4_cfg = _first(con_kv, "ipv4.addresses")
+    ip4_addr_cfg, ip4_prefix_cfg = (raw_ip4_cfg.split("/", 1) + ["24"])[:2] if raw_ip4_cfg else ("", "24")
 
     return {
-        "ssid": ssid,
+        "ssid": _first(con_kv, "802-11-wireless.ssid") or ssid,
         "uuid": resolved_uuid,
         "device": device or "-",
         "signal": signal,
@@ -331,9 +376,103 @@ def get_wifi_connection_details(
         "dns": ", ".join(dns_list) if dns_list else "-",
         "mac": mac or "-",
         "autoconnect": autoconnect,
+        "shared_users": shared_users,
         "metered": metered,
+        "bssid": _first(con_kv, "802-11-wireless.bssid"),
+        "cloned_mac": _first(con_kv, "802-11-wireless.cloned-mac-address"),
+        "mtu": mtu_val,
+        "ipv4_method": _first(con_kv, "ipv4.method") or "auto",
+        "ipv4_addr_cfg": ip4_addr_cfg,
+        "ipv4_prefix_cfg": ip4_prefix_cfg,
+        "ipv4_gateway_cfg": _first(con_kv, "ipv4.gateway"),
+        "ipv4_dns_cfg": _first(con_kv, "ipv4.dns"),
+        "ipv4_dns_auto": _first(con_kv, "ipv4.ignore-auto-dns").lower() != "yes",
+        "ipv4_dns_search": _first(con_kv, "ipv4.dns-search"),
+        "ipv6_method": _first(con_kv, "ipv6.method") or "auto",
+        "ipv6_dns_cfg": _first(con_kv, "ipv6.dns"),
+        "ipv6_dns_auto": _first(con_kv, "ipv6.ignore-auto-dns").lower() != "yes",
+        "key_mgmt": key_mgmt or "none",
         "password": psk,
     }
+
+
+def apply_wifi_connection_settings(
+    uuid: str,
+    cfg: dict[str, Any],
+    *,
+    runner: Optional[Callable[..., Any]] = None,
+) -> tuple[bool, str]:
+    """Apply updated 5-tab Wi-Fi settings cleanly via `nmcli connection modify <uuid>`."""
+    if not uuid:
+        return False, "Missing connection UUID"
+    args: list[str] = ["nmcli", "connection", "modify", uuid]
+
+    if "autoconnect" in cfg:
+        args.extend(["connection.autoconnect", "yes" if cfg["autoconnect"] else "no"])
+    if "metered" in cfg:
+        args.extend(["connection.metered", "yes" if cfg["metered"] else "no"])
+    if "shared_users" in cfg:
+        if cfg["shared_users"]:
+            args.extend(["connection.permissions", ""])
+        else:
+            user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
+            if user:
+                args.extend(["connection.permissions", f"user:{user}"])
+
+    # Identity
+    if cfg.get("ssid"):
+        args.extend(["802-11-wireless.ssid", str(cfg["ssid"]).strip()])
+    if "bssid" in cfg:
+        args.extend(["802-11-wireless.bssid", str(cfg["bssid"]).strip()])
+    if "cloned_mac" in cfg:
+        args.extend(["802-11-wireless.cloned-mac-address", str(cfg["cloned_mac"]).strip()])
+    if "mtu" in cfg:
+        mtu_n = int(cfg["mtu"] or 0)
+        args.extend(["802-11-wireless.mtu", str(mtu_n) if mtu_n > 0 else "auto"])
+
+    # IPv4
+    if "ipv4_method" in cfg:
+        ip4_m = str(cfg["ipv4_method"])
+        args.extend(["ipv4.method", ip4_m])
+        if ip4_m == "manual":
+            addr = str(cfg.get("ipv4_addr_cfg") or "").strip()
+            pref = str(cfg.get("ipv4_prefix_cfg") or "24").strip() or "24"
+            gw = str(cfg.get("ipv4_gateway_cfg") or "").strip()
+            if addr:
+                cidr = addr if "/" in addr else f"{addr}/{pref}"
+                args.extend(["ipv4.addresses", cidr])
+            args.extend(["ipv4.gateway", gw])
+        else:
+            args.extend(["ipv4.addresses", "", "ipv4.gateway", ""])
+    if "ipv4_dns_cfg" in cfg:
+        args.extend(["ipv4.dns", str(cfg["ipv4_dns_cfg"]).strip()])
+    if "ipv4_dns_auto" in cfg:
+        args.extend(["ipv4.ignore-auto-dns", "no" if cfg["ipv4_dns_auto"] else "yes"])
+    if "ipv4_dns_search" in cfg:
+        args.extend(["ipv4.dns-search", str(cfg["ipv4_dns_search"]).strip()])
+
+    # IPv6
+    if "ipv6_method" in cfg:
+        args.extend(["ipv6.method", str(cfg["ipv6_method"])])
+    if "ipv6_dns_cfg" in cfg:
+        args.extend(["ipv6.dns", str(cfg["ipv6_dns_cfg"]).strip()])
+    if "ipv6_dns_auto" in cfg:
+        args.extend(["ipv6.ignore-auto-dns", "no" if cfg["ipv6_dns_auto"] else "yes"])
+
+    # Security
+    km = str(cfg.get("key_mgmt") or "")
+    if km:
+        if km == "none":
+            args.extend(["802-11-wireless-security.key-mgmt", ""])
+        else:
+            args.extend(["802-11-wireless-security.key-mgmt", km])
+            if cfg.get("password"):
+                args.extend(["802-11-wireless-security.psk", str(cfg["password"])])
+
+    res = run_command(args, timeout=15, runner=runner, env_c=True)
+    if res.returncode == 0 and cfg.get("reactivate", False):
+        run_command(["nmcli", "connection", "up", "uuid", uuid], timeout=15, runner=runner, env_c=True)
+    return res.returncode == 0, (res.stderr or res.stdout or "").strip()
 
 
 def is_hotspot_active(*, runner: Optional[Callable[..., Any]] = None) -> bool:

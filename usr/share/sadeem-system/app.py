@@ -92,20 +92,24 @@ def _build_base_css() -> str:
         -gtk-icon-size: 14px;
     }
     .sadeem-segmented-bar {
-        background-color: alpha(currentColor, 0.06);
-        border: 1px solid alpha(currentColor, 0.14);
-        border-radius: 9999px;
+        background-color: rgba(128, 128, 128, 0.14);
+        border: 1px solid rgba(128, 128, 128, 0.18);
+        border-radius: 10px;
         padding: 3px;
     }
     .sadeem-segmented-bar toggle {
-        border-radius: 9999px;
+        border-radius: 8px;
         padding: 6px 14px;
         font-weight: 600;
+        color: @window_fg_color;
+        background-color: transparent;
+        border: none;
+        box-shadow: none;
     }
     .sadeem-segmented-bar toggle:checked {
-        background-color: alpha(@accent_bg_color, 0.22);
+        background-color: alpha(currentColor, 0.16);
         color: @window_fg_color;
-        box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.55);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
     }
     .sadeem-wall-thumb {
         border-radius: 10px;
@@ -113,21 +117,31 @@ def _build_base_css() -> str:
         border: 1px solid alpha(currentColor, 0.16);
     }
     .sadeem-wall-thumb:hover {
-        border-color: #7a1c33;
+        border-color: alpha(currentColor, 0.45);
     }
     .sadeem-visual-card {
         border-radius: 12px;
         padding: 10px 12px;
-        border: 2px solid alpha(currentColor, 0.14);
+        border: 1.5px solid alpha(currentColor, 0.16);
         background-color: alpha(currentColor, 0.03);
         transition: all 140ms ease;
     }
     .sadeem-visual-card:hover {
-        border-color: alpha(currentColor, 0.35);
+        border-color: alpha(currentColor, 0.34);
     }
     .sadeem-visual-card.selected {
-        border: 2px solid #7a1c33;
-        background-color: rgba(122, 28, 51, 0.10);
+        border: 2px solid alpha(currentColor, 0.50);
+        background-color: alpha(currentColor, 0.09);
+    }
+    .sadeem-battery-bar trough {
+        min-height: 10px;
+        border-radius: 9999px;
+        background-color: alpha(currentColor, 0.16);
+    }
+    .sadeem-battery-bar progress {
+        min-height: 10px;
+        border-radius: 9999px;
+        background-color: #2ec27e;
     }
     """
     for i, hex_code in enumerate(PRESET_HEXES):
@@ -423,7 +437,9 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
 
         self._bluetooth_page = BluetoothPage(
             signals=self._signals,
+            parent_window=self,
             on_toast=self.show_toast,
+            on_open_sound=lambda: self.set_active_tab("sound"),
         )
         self._content_stack.add_named(self._bluetooth_page, "bluetooth")
 

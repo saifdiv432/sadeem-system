@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Network & Internet settings page: calm Libadwaita Wi-Fi list, Network Details, Wi-Fi QR sharing, Hotspot, DNS, Proxy."""
+"""Network & Internet settings page: calm Libadwaita Wi-Fi, Hidden Network, 5-tab Settings Dialog, QR, Hotspot, DNS, Proxy."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 
 from backends.network_backend import (
     apply_dns_preset,
+    apply_wifi_connection_settings,
+    connect_hidden_wifi,
     connect_wifi,
     disconnect_wifi_ssid,
     forget_connection,
@@ -27,8 +29,6 @@ from backends.network_backend import (
     list_saved_wifi_connections,
     list_wifi_networks,
     set_airplane_mode,
-    set_connection_autoconnect,
-    set_connection_metered,
     set_wifi_enabled,
     start_hotspot,
     stop_hotspot,
@@ -43,6 +43,10 @@ from utils import (
     open_gsettings,
     safe_icon,
 )
+
+IPV4_METHODS = ("auto", "manual", "link-local", "shared", "disabled")
+IPV6_METHODS = ("auto", "dhcp", "manual", "link-local", "disabled")
+SEC_KEY_MGMTS = ("none", "wpa-psk", "sae")
 
 
 def _safe_row(title: str = "", subtitle: str = "") -> Adw.ActionRow:
@@ -101,13 +105,23 @@ class NetworkPage(Gtk.ScrolledWindow):
         self._airplane_row.connect("notify::active", self._on_airplane_toggled)
         radio_grp.add(self._airplane_row)
 
-        # 2. Visible Wi-Fi Networks
+        # 2. Visible Wi-Fi Networks + Hidden Network Connect
         self._visible_grp = Adw.PreferencesGroup(title=t("net_visible_grp"))
         self._scan_btn = Gtk.Button(label=t("net_scan_btn"))
         self._scan_btn.add_css_class("pill")
         self._scan_btn.connect("clicked", lambda _b: self._refresh_async(rescan=True))
         self._visible_grp.set_header_suffix(self._scan_btn)
         root.append(self._visible_grp)
+
+        hidden_grp = Adw.PreferencesGroup()
+        root.append(hidden_grp)
+        hidden_row = _safe_row(t("net_hidden_btn"), t("net_hidden_desc"))
+        hidden_row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon(["network-wireless-acquiring-symbolic", "network-wireless-symbolic"])))
+        hidden_row.add_suffix(Gtk.Image.new_from_icon_name(safe_icon(["go-next-symbolic"])))
+        hidden_row.set_activatable(True)
+        hidden_row.connect("activated", lambda _r: self._open_hidden_wifi_dialog())
+        hidden_grp.add(hidden_row)
+        self._hidden_row = hidden_row
 
         # 3. Saved Networks
         self._saved_grp = Adw.PreferencesGroup(title=t("net_saved_grp"))
@@ -192,6 +206,7 @@ class NetworkPage(Gtk.ScrolledWindow):
             self._wifi_row.set_sensitive(False)
             self._airplane_row.set_sensitive(False)
             self._scan_btn.set_sensitive(False)
+            self._hidden_row.set_sensitive(False)
 
     def _notify(self, msg: str) -> None:
         if self._on_toast:
@@ -371,6 +386,47 @@ class NetworkPage(Gtk.ScrolledWindow):
             self._eth_grp.add(r)
             self._eth_rows.append(r)
 
+    def _open_hidden_wifi_dialog(self) -> None:
+        grp = Adw.PreferencesGroup()
+        ssid_row = Adw.EntryRow(title=t("net_hidden_ssid"))
+        sec_row = Adw.ComboRow(
+            title=t("net_sec_type"),
+            model=Gtk.StringList.new([t("net_sec_none"), t("net_sec_wpa2"), t("net_sec_wpa3")]),
+        )
+        sec_row.set_selected(1)
+        pw_row = Adw.PasswordEntryRow(title=t("net_qr_pass"))
+        sec_row.connect("notify::selected", lambda r, _p: pw_row.set_visible(int(r.get_selected()) != 0))
+        grp.add(ssid_row)
+        grp.add(sec_row)
+        grp.add(pw_row)
+
+        def _connect(_d: Any = None, resp: str = "connect") -> None:
+            if resp != "connect":
+                return
+            ssid = ssid_row.get_text().strip()
+            if not ssid:
+                return
+            sec_mode = ("none", "wpa", "sae")[int(sec_row.get_selected())]
+            pw = pw_row.get_text() if sec_mode != "none" else ""
+            self._run_bg(lambda: connect_hidden_wifi(ssid, sec_mode, pw))
+
+        if hasattr(Adw, "AlertDialog"):
+            dlg = Adw.AlertDialog.new(t("net_hidden_title"), t("net_hidden_desc"))
+            dlg.set_extra_child(grp)
+            dlg.add_response("cancel", t("btn_cancel"))
+            dlg.add_response("connect", t("net_connect_btn"))
+            dlg.set_response_appearance("connect", Adw.ResponseAppearance.SUGGESTED)
+            dlg.set_default_response("connect")
+            dlg.connect("response", lambda _d, r: _connect(_d, r))
+            dlg.present(self._parent_window)
+        else:
+            legacy = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=t("net_hidden_title"))
+            legacy.set_extra_child(grp)
+            legacy.add_response("cancel", t("btn_cancel"))
+            legacy.add_response("connect", t("net_connect_btn"))
+            legacy.connect("response", _connect)
+            legacy.present()
+
     def _open_wifi_qr_dialog(self, ssid: str, uuid: str, security: str) -> None:
         def _worker() -> None:
             details = get_wifi_connection_details(ssid, uuid=uuid, security=security)
@@ -456,11 +512,16 @@ class NetworkPage(Gtk.ScrolledWindow):
                 res_uuid = details.get("uuid") or uuid
                 dlg = Adw.Dialog() if hasattr(Adw, "Dialog") else None
 
-                body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-                body.set_margin_top(16)
-                body.set_margin_bottom(20)
-                body.set_margin_start(18)
-                body.set_margin_end(18)
+                # --- Build 5 GNOME-parity tabs ---
+                stack = Adw.ViewStack()
+                stack.set_vexpand(True)
+
+                # Tab 1: Details
+                det_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+                det_box.set_margin_top(14)
+                det_box.set_margin_bottom(20)
+                det_box.set_margin_start(18)
+                det_box.set_margin_end(18)
 
                 info_grp = Adw.PreferencesGroup()
                 sig_val = f"{details['signal']}%" if details.get("signal") else "-"
@@ -477,32 +538,19 @@ class NetworkPage(Gtk.ScrolledWindow):
                     r = _safe_row(t(title_k), str(val or "-"))
                     r.set_subtitle_selectable(True)
                     info_grp.add(r)
-                body.append(info_grp)
+                det_box.append(info_grp)
 
                 opts_grp = Adw.PreferencesGroup()
                 auto_sw = Adw.SwitchRow(title=t("net_det_autoconnect"))
                 auto_sw.set_active(bool(details.get("autoconnect", True)))
+                shared_sw = Adw.SwitchRow(title=t("net_det_shared"), subtitle=t("net_det_shared_desc"))
+                shared_sw.set_active(bool(details.get("shared_users", True)))
                 meter_sw = Adw.SwitchRow(title=t("net_det_metered"), subtitle=t("net_det_metered_desc"))
                 meter_sw.set_active(bool(details.get("metered", False)))
-                if res_uuid:
-                    auto_sw.connect(
-                        "notify::active",
-                        lambda s, _p: self._run_bg(
-                            lambda: set_connection_autoconnect(res_uuid, s.get_active()), refresh=False
-                        ),
-                    )
-                    meter_sw.connect(
-                        "notify::active",
-                        lambda s, _p: self._run_bg(
-                            lambda: set_connection_metered(res_uuid, s.get_active()), refresh=False
-                        ),
-                    )
-                else:
-                    auto_sw.set_sensitive(False)
-                    meter_sw.set_sensitive(False)
                 opts_grp.add(auto_sw)
+                opts_grp.add(shared_sw)
                 opts_grp.add(meter_sw)
-                body.append(opts_grp)
+                det_box.append(opts_grp)
 
                 actions_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
                 actions_box.set_halign(Gtk.Align.CENTER)
@@ -511,10 +559,7 @@ class NetworkPage(Gtk.ScrolledWindow):
                     b_disc.add_css_class("pill")
                     b_disc.connect(
                         "clicked",
-                        lambda _b: (
-                            self._run_bg(lambda: disconnect_wifi_ssid(ssid)),
-                            dlg.close() if dlg else None,
-                        ),
+                        lambda _b: (self._run_bg(lambda: disconnect_wifi_ssid(ssid)), dlg.close() if dlg else None),
                     )
                     actions_box.append(b_disc)
                 if res_uuid:
@@ -523,28 +568,215 @@ class NetworkPage(Gtk.ScrolledWindow):
                     b_forget.add_css_class("destructive-action")
                     b_forget.connect(
                         "clicked",
-                        lambda _b: (
-                            self._run_bg(lambda: forget_connection(res_uuid)),
-                            dlg.close() if dlg else None,
-                        ),
+                        lambda _b: (self._run_bg(lambda: forget_connection(res_uuid)), dlg.close() if dlg else None),
                     )
                     actions_box.append(b_forget)
-                body.append(actions_box)
+                det_box.append(actions_box)
+
+                sc_det = Gtk.ScrolledWindow()
+                sc_det.set_child(det_box)
+                stack.add_named(sc_det, "details")
+
+                # Tab 2: Identity
+                id_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+                id_box.set_margin_top(14)
+                id_box.set_margin_bottom(20)
+                id_box.set_margin_start(18)
+                id_box.set_margin_end(18)
+                id_grp = Adw.PreferencesGroup()
+                ssid_e = Adw.EntryRow(title=t("net_id_ssid"))
+                ssid_e.set_text(str(details.get("ssid") or ssid))
+                bssid_e = Adw.EntryRow(title=t("net_id_bssid"))
+                bssid_e.set_text(str(details.get("bssid") or ""))
+                cmac_e = Adw.EntryRow(title=t("net_id_cloned_mac"))
+                cmac_e.set_text(str(details.get("cloned_mac") or ""))
+                mtu_adj = Gtk.Adjustment(value=int(details.get("mtu") or 0), lower=0, upper=9000, step_increment=10, page_increment=100)
+                mtu_row = Adw.SpinRow(title=t("net_id_mtu"), adjustment=mtu_adj, digits=0)
+                id_grp.add(ssid_e)
+                id_grp.add(bssid_e)
+                id_grp.add(cmac_e)
+                id_grp.add(mtu_row)
+                id_box.append(id_grp)
+                sc_id = Gtk.ScrolledWindow()
+                sc_id.set_child(id_box)
+                stack.add_named(sc_id, "identity")
+
+                # Tab 3: IPv4
+                ip4_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+                ip4_box.set_margin_top(14)
+                ip4_box.set_margin_bottom(20)
+                ip4_box.set_margin_start(18)
+                ip4_box.set_margin_end(18)
+                ip4_grp = Adw.PreferencesGroup()
+                ip4_method_row = Adw.ComboRow(
+                    title=t("net_ip_method"),
+                    model=Gtk.StringList.new([t("net_ip_auto"), t("net_ip_manual"), t("net_ip_link"), t("net_ip_shared"), t("net_ip_disabled")]),
+                )
+                cur_m4 = str(details.get("ipv4_method") or "auto")
+                ip4_method_row.set_selected(IPV4_METHODS.index(cur_m4) if cur_m4 in IPV4_METHODS else 0)
+                ip4_addr_e = Adw.EntryRow(title=t("net_ip_address"))
+                ip4_addr_e.set_text(str(details.get("ipv4_addr_cfg") or ""))
+                ip4_pref_e = Adw.EntryRow(title=t("net_ip_prefix"))
+                ip4_pref_e.set_text(str(details.get("ipv4_prefix_cfg") or "24"))
+                ip4_gw_e = Adw.EntryRow(title=t("net_det_gateway"))
+                ip4_gw_e.set_text(str(details.get("ipv4_gateway_cfg") or ""))
+
+                def _sync_ip4_vis(*_a: Any) -> None:
+                    is_man = IPV4_METHODS[int(ip4_method_row.get_selected())] == "manual"
+                    ip4_addr_e.set_visible(is_man)
+                    ip4_pref_e.set_visible(is_man)
+                    ip4_gw_e.set_visible(is_man)
+
+                _sync_ip4_vis()
+                ip4_method_row.connect("notify::selected", _sync_ip4_vis)
+
+                ip4_dns_auto = Adw.SwitchRow(title=t("net_dns_auto_sw"))
+                ip4_dns_auto.set_active(bool(details.get("ipv4_dns_auto", True)))
+                ip4_dns_e = Adw.EntryRow(title=t("net_det_dns"))
+                ip4_dns_e.set_text(str(details.get("ipv4_dns_cfg") or ""))
+                ip4_dns_search_e = Adw.EntryRow(title=t("net_dns_search"))
+                ip4_dns_search_e.set_text(str(details.get("ipv4_dns_search") or ""))
+
+                for w in (ip4_method_row, ip4_addr_e, ip4_pref_e, ip4_gw_e, ip4_dns_auto, ip4_dns_e, ip4_dns_search_e):
+                    ip4_grp.add(w)
+                ip4_box.append(ip4_grp)
+                sc_ip4 = Gtk.ScrolledWindow()
+                sc_ip4.set_child(ip4_box)
+                stack.add_named(sc_ip4, "ipv4")
+
+                # Tab 4: IPv6
+                ip6_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+                ip6_box.set_margin_top(14)
+                ip6_box.set_margin_bottom(20)
+                ip6_box.set_margin_start(18)
+                ip6_box.set_margin_end(18)
+                ip6_grp = Adw.PreferencesGroup()
+                ip6_method_row = Adw.ComboRow(
+                    title=t("net_ip_method"),
+                    model=Gtk.StringList.new([t("net_ip_auto"), t("net_ip6_dhcp"), t("net_ip_manual"), t("net_ip_link"), t("net_ip_disabled")]),
+                )
+                cur_m6 = str(details.get("ipv6_method") or "auto")
+                ip6_method_row.set_selected(IPV6_METHODS.index(cur_m6) if cur_m6 in IPV6_METHODS else 0)
+                ip6_dns_auto = Adw.SwitchRow(title=t("net_dns_auto_sw"))
+                ip6_dns_auto.set_active(bool(details.get("ipv6_dns_auto", True)))
+                ip6_dns_e = Adw.EntryRow(title=t("net_det_dns"))
+                ip6_dns_e.set_text(str(details.get("ipv6_dns_cfg") or ""))
+                ip6_grp.add(ip6_method_row)
+                ip6_grp.add(ip6_dns_auto)
+                ip6_grp.add(ip6_dns_e)
+                ip6_box.append(ip6_grp)
+                sc_ip6 = Gtk.ScrolledWindow()
+                sc_ip6.set_child(ip6_box)
+                stack.add_named(sc_ip6, "ipv6")
+
+                # Tab 5: Security
+                sec_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+                sec_box.set_margin_top(14)
+                sec_box.set_margin_bottom(20)
+                sec_box.set_margin_start(18)
+                sec_box.set_margin_end(18)
+                sec_grp = Adw.PreferencesGroup()
+                sec_type_row = Adw.ComboRow(
+                    title=t("net_sec_type"),
+                    model=Gtk.StringList.new([t("net_sec_none"), t("net_sec_wpa2"), t("net_sec_wpa3")]),
+                )
+                cur_km = str(details.get("key_mgmt") or "wpa-psk").lower()
+                sec_idx = 0 if cur_km == "none" else (2 if "sae" in cur_km else 1)
+                sec_type_row.set_selected(sec_idx)
+
+                sec_pw_entry = Adw.PasswordEntryRow(title=t("net_qr_pass"))
+                sec_pw_entry.set_text(str(details.get("password") or ""))
+                sec_grp.add(sec_type_row)
+                sec_grp.add(sec_pw_entry)
+                sec_box.append(sec_grp)
+                sc_sec = Gtk.ScrolledWindow()
+                sc_sec.set_child(sec_box)
+                stack.add_named(sc_sec, "security")
+
+                # Calm sadeem-video segmented bar (border-radius: 10px, neutral gray, zero burgundy)
+                tab_bar = Adw.ToggleGroup()
+                tab_bar.add_css_class("sadeem-segmented-bar")
+                tab_bar.set_halign(Gtk.Align.CENTER)
+                tab_bar.set_margin_top(10)
+                tab_bar.set_margin_bottom(2)
+                for k, tk in (
+                    ("details", "net_tab_details"),
+                    ("identity", "net_tab_identity"),
+                    ("ipv4", "net_tab_ipv4"),
+                    ("ipv6", "net_tab_ipv6"),
+                    ("security", "net_tab_security"),
+                ):
+                    tab_bar.add(Adw.Toggle(name=k, label=t(tk)))
+                tab_bar.set_active_name("details")
+                tab_bar.connect("notify::active-name", lambda g, _p: g.get_active_name() and stack.set_visible_child_name(g.get_active_name()))
+
+                def _on_apply_clicked(_b: Gtk.Button) -> None:
+                    if not res_uuid:
+                        if dlg:
+                            dlg.close()
+                        return
+                    payload_cfg = {
+                        "autoconnect": bool(auto_sw.get_active()),
+                        "shared_users": bool(shared_sw.get_active()),
+                        "metered": bool(meter_sw.get_active()),
+                        "ssid": ssid_e.get_text().strip() or ssid,
+                        "bssid": bssid_e.get_text().strip(),
+                        "cloned_mac": cmac_e.get_text().strip(),
+                        "mtu": int(mtu_row.get_value()),
+                        "ipv4_method": IPV4_METHODS[int(ip4_method_row.get_selected())],
+                        "ipv4_addr_cfg": ip4_addr_e.get_text().strip(),
+                        "ipv4_prefix_cfg": ip4_pref_e.get_text().strip() or "24",
+                        "ipv4_gateway_cfg": ip4_gw_e.get_text().strip(),
+                        "ipv4_dns_auto": bool(ip4_dns_auto.get_active()),
+                        "ipv4_dns_cfg": ip4_dns_e.get_text().strip(),
+                        "ipv4_dns_search": ip4_dns_search_e.get_text().strip(),
+                        "ipv6_method": IPV6_METHODS[int(ip6_method_row.get_selected())],
+                        "ipv6_dns_auto": bool(ip6_dns_auto.get_active()),
+                        "ipv6_dns_cfg": ip6_dns_e.get_text().strip(),
+                        "key_mgmt": SEC_KEY_MGMTS[int(sec_type_row.get_selected())],
+                        "password": sec_pw_entry.get_text(),
+                        "reactivate": in_use,
+                    }
+
+                    def _save() -> None:
+                        ok, err = apply_wifi_connection_settings(res_uuid, payload_cfg)
+                        GLib.idle_add(
+                            lambda: (
+                                self._notify(t("net_saved_ok") if ok else (err or t("net_saved_err"))),
+                                self._refresh_async(rescan=False),
+                                False,
+                            )[2]
+                        )
+
+                    threading.Thread(target=_save, daemon=True).start()
+                    if dlg:
+                        dlg.close()
 
                 if dlg is not None:
-                    dlg.set_title(f"{ssid} — {t('net_det_title')}")
-                    dlg.set_content_width(480)
+                    dlg.set_title(ssid)
+                    dlg.set_content_width(540)
                     dlg.set_content_height(600)
                     tb = Adw.ToolbarView()
-                    tb.add_top_bar(Adw.HeaderBar())
-                    sc = Gtk.ScrolledWindow()
-                    sc.set_child(body)
-                    tb.set_content(sc)
+                    hbar = Adw.HeaderBar()
+                    btn_cancel = Gtk.Button(label=t("btn_cancel"))
+                    btn_cancel.connect("clicked", lambda _b: dlg.close())
+                    btn_apply = Gtk.Button(label=t("btn_apply"))
+                    btn_apply.add_css_class("suggested-action")
+                    btn_apply.set_sensitive(bool(res_uuid))
+                    btn_apply.connect("clicked", _on_apply_clicked)
+                    hbar.pack_start(btn_cancel)
+                    hbar.pack_end(btn_apply)
+                    tb.add_top_bar(hbar)
+
+                    vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                    vbox.append(tab_bar)
+                    vbox.append(stack)
+                    tb.set_content(vbox)
                     dlg.set_child(tb)
                     dlg.present(self._parent_window)
                 else:
                     legacy = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=ssid)
-                    legacy.set_extra_child(body)
+                    legacy.set_extra_child(stack)
                     legacy.add_response("close", t("btn_ok"))
                     legacy.present()
                 return False

@@ -13,6 +13,15 @@ from gi.repository import Gio, GLib
 from utils import run_command
 
 POWER_SUPPLY_DIR = "/sys/class/power_supply"
+_UPOWER_STATES: dict[int, str] = {
+    0: "unknown",
+    1: "charging",
+    2: "discharging",
+    3: "empty",
+    4: "fully-charged",
+    5: "pending-charge",
+    6: "pending-discharge",
+}
 
 
 def _read_int(path: str) -> Optional[int]:
@@ -106,34 +115,112 @@ def set_charge_limit_threshold(
 
 def parse_upower_devices(raw_stdout: str) -> list[dict[str, str]]:
     """Extract auxiliary connected wireless batteries (mice, headphones, keyboards) from `upower -d`."""
-    blocks = (raw_stdout or "").split("Device: ")
+    blocks = re.split(r"(?=^Device:\s+)", raw_stdout or "", flags=re.MULTILINE)
     out: list[dict[str, str]] = []
-    for blk in blocks[1:]:
+    seen_paths: set[str] = set()
+    for blk in blocks:
+        if not blk.strip().startswith("Device:"):
+            continue
         lines = blk.splitlines()
-        dev_path = lines[0].strip()
+        dev_path = lines[0].split("Device:", 1)[1].strip()
+        if not dev_path or dev_path in seen_paths:
+            continue
         if "/battery_BAT" in dev_path or "/line_power_" in dev_path or "/DisplayDevice" in dev_path:
             continue
         model = ""
+        native_path = ""
         pct = ""
         state = ""
+        present = True
         for ln in lines[1:]:
             s = ln.strip()
             if s.startswith("model:"):
                 model = s.split(":", 1)[1].strip()
+            elif s.startswith("native-path:"):
+                native_path = s.split(":", 1)[1].strip()
             elif s.startswith("percentage:"):
                 pct = s.split(":", 1)[1].strip()
             elif s.startswith("state:"):
-                state = s.split(":", 1)[1].strip()
-        if pct and (model or dev_path):
-            out.append({"name": model or os.path.basename(dev_path), "percentage": pct, "state": state})
+                val = s.split(":", 1)[1].strip().lower()
+                state = "" if val in ("unknown", "none", "") else val
+            elif s.startswith("present:"):
+                present = s.split(":", 1)[1].strip().lower() == "yes"
+        if present and pct and (model or dev_path):
+            seen_paths.add(dev_path)
+            out.append({
+                "path": dev_path,
+                "native_path": native_path,
+                "name": model or os.path.basename(dev_path),
+                "percentage": pct,
+                "state": state,
+            })
     return out
 
 
+def _list_upower_dbus_devices() -> Optional[list[dict[str, str]]]:
+    """Query org.freedesktop.UPower directly over system D-Bus for clean peripheral batteries."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        proxy = Gio.DBusProxy.new_sync(
+            bus, Gio.DBusProxyFlags.NONE, None, "org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower", None
+        )
+        paths = proxy.call_sync("EnumerateDevices", None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        out: list[dict[str, str]] = []
+        for dev_path in paths:
+            pstr = str(dev_path)
+            if "/battery_BAT" in pstr or "/line_power_" in pstr or "/DisplayDevice" in pstr:
+                continue
+            p_proxy = Gio.DBusProxy.new_sync(
+                bus, Gio.DBusProxyFlags.NONE, None, "org.freedesktop.UPower", pstr, "org.freedesktop.DBus.Properties", None
+            )
+            props = p_proxy.call_sync(
+                "GetAll", GLib.Variant("(s)", ("org.freedesktop.UPower.Device",)), Gio.DBusCallFlags.NONE, 3000, None
+            ).unpack()[0]
+            dtype = int(props.get("Type") or 0)
+            is_present = bool(props.get("IsPresent"))
+            if dtype in (0, 1, 2) or not is_present:
+                continue
+            pct = float(props.get("Percentage") or 0.0)
+            model = str(props.get("Model") or "").strip() or os.path.basename(pstr)
+            native_path = str(props.get("NativePath") or "").strip()
+            st_code = int(props.get("State") or 0)
+            st_str = _UPOWER_STATES.get(st_code, "")
+            if st_str == "unknown":
+                st_str = ""
+            out.append({
+                "path": pstr,
+                "native_path": native_path,
+                "name": model,
+                "percentage": f"{int(round(pct))}%",
+                "state": st_str,
+            })
+        return out
+    except Exception:
+        return None
+
+
 def list_wireless_battery_devices(*, runner: Optional[Callable[..., Any]] = None) -> list[dict[str, str]]:
+    if runner is None:
+        dbus_devs = _list_upower_dbus_devices()
+        if dbus_devs is not None:
+            return dbus_devs
     if runner is None and not shutil.which("upower"):
         return []
     res = run_command(["upower", "-d"], timeout=8, runner=runner, env_c=True)
     return parse_upower_devices(res.stdout or "") if res.returncode == 0 else []
+
+
+def get_upower_battery_for_mac(mac: str, *, runner: Optional[Callable[..., Any]] = None) -> Optional[dict[str, str]]:
+    """Return UPower peripheral battery info matching a Bluetooth MAC (`XX:YY:...`), if present."""
+    clean_us = (mac or "").strip().upper().replace(":", "_")
+    clean_col = (mac or "").strip().upper()
+    if not clean_us:
+        return None
+    for dev in list_wireless_battery_devices(runner=runner):
+        hay = f"{dev.get('path', '')} {dev.get('native_path', '')}".upper()
+        if clean_us in hay or clean_col in hay:
+            return dev
+    return None
 
 
 def _get_power_profiles_proxy() -> Optional[Gio.DBusProxy]:

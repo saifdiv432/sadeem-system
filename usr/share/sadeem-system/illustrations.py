@@ -14,6 +14,18 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 from backends.theme_backend import detect_current_color
+from i18n import is_rtl
+
+
+def _is_ui_rtl() -> bool:
+    try:
+        if Gtk.Widget.get_default_direction() == Gtk.TextDirection.RTL:
+            return True
+        if Gtk.Widget.get_default_direction() == Gtk.TextDirection.LTR:
+            return is_rtl()
+    except Exception:
+        pass
+    return is_rtl()
 
 # Explicit pointer cursor & finger shapes built cleanly in SVG coordinates (viewBox 0 0 180 104)
 _CURSOR_SVG = (
@@ -88,15 +100,21 @@ def _svg_theme_card(phase: float, dark_sys: bool, acc: str, variant: str) -> str
     return _svg_wrap(inner, dark=dark_card, defs=defs)
 
 
-def _svg_hot_corner(phase: float, dark: bool, acc: str) -> str:
+def _svg_hot_corner(phase: float, dark: bool, acc: str, *, rtl: bool = False) -> str:
     t = _ease_wave(phase)
     bg = "#1d1f28" if dark else "#edf0f6"
     card = "#2c2f3c" if dark else "#ffffff"
     stroke = "rgba(255,255,255,0.14)" if dark else "rgba(20,24,36,0.14)"
     r1 = 15.0 + 13.0 * t
     r2 = 8.0 + 5.0 * t
-    cx = 24.0 - 13.0 * t
-    cy = 24.0 - 13.0 * t
+    if rtl:
+        corner_x = 174
+        cx = 152.0 + 16.0 * t
+        cursor_transform = f"translate({cx:.1f} {24.0 - 13.0 * t:.1f}) scale(-1 1)"
+    else:
+        corner_x = 6
+        cx = 24.0 - 13.0 * t
+        cursor_transform = f"translate({cx:.1f} {24.0 - 13.0 * t:.1f})"
     scale_w = 1.0 + 0.06 * t
     defs = (
         '<clipPath id="hc_clip"><rect x="4" y="4" width="172" height="96" rx="11"/></clipPath>'
@@ -104,8 +122,8 @@ def _svg_hot_corner(phase: float, dark: bool, acc: str) -> str:
     inner = f"""
     <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
     <g clip-path="url(#hc_clip)">
-      <circle cx="6" cy="6" r="{r1:.1f}" fill="{acc}" fill-opacity="0.24"/>
-      <circle cx="6" cy="6" r="{r2:.1f}" fill="{acc}" fill-opacity="0.72"/>
+      <circle cx="{corner_x}" cy="6" r="{r1:.1f}" fill="{acc}" fill-opacity="0.24"/>
+      <circle cx="{corner_x}" cy="6" r="{r2:.1f}" fill="{acc}" fill-opacity="0.72"/>
     </g>
     <g transform="translate(90 54) scale({scale_w:.3f}) translate(-90 -54)">
       <rect x="46" y="31" width="40" height="36" rx="6" fill="{card}" stroke="{stroke}" stroke-width="1"/>
@@ -113,7 +131,7 @@ def _svg_hot_corner(phase: float, dark: bool, acc: str) -> str:
       <rect x="94" y="31" width="40" height="36" rx="6" fill="{card}" stroke="{stroke}" stroke-width="1"/>
       <rect x="99" y="36" width="20" height="4" rx="2" fill="rgba(140,145,165,0.4)"/>
     </g>
-    <g transform="translate({cx:.1f} {cy:.1f})">{_CURSOR_SVG}</g>
+    <g transform="{cursor_transform}">{_CURSOR_SVG}</g>
     """
     return _svg_wrap(inner, dark=dark, defs=defs)
 
@@ -277,18 +295,20 @@ def render_illustration_svg(
     phase: float = 0.0,
     dark: bool | None = None,
     accent: str | None = None,
+    rtl: bool | None = None,
 ) -> str:
     """Return high-definition SVG markup string for an illustration & animation phase."""
     sys_dark, sys_acc = _palette()
     is_dark = sys_dark if dark is None else bool(dark)
     acc = accent or sys_acc
+    ui_rtl = _is_ui_rtl() if rtl is None else bool(rtl)
 
     if kind == "theme_dark":
         return _svg_theme_card(phase, is_dark, acc, "dark")
     if kind == "theme_light":
         return _svg_theme_card(phase, is_dark, acc, "light")
     if kind == "hot_corner":
-        return _svg_hot_corner(phase, is_dark, acc)
+        return _svg_hot_corner(phase, is_dark, acc, rtl=ui_rtl)
     if kind == "edge_tiling":
         return _svg_edge_tiling(phase, is_dark, acc)
     if kind == "ws_primary":
