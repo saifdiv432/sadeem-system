@@ -110,6 +110,8 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         # Appearance and Customization
         "colors_banner_title": "Appearance and Personalization",
         "colors_banner_desc": "Customize dark/light style, accent color, wallpapers, themes, fonts, and lock screen.",
+        "app_tab_style": "Style & Wallpapers",
+        "app_tab_themes": "Themes, Fonts & Lock",
         "app_style_grp": "Style Mode",
         "app_style_title": "Interface Color Style",
         "app_style_desc": "Switch between dark and light desktop appearance",
@@ -298,7 +300,7 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "about_copy_btn": "Copy Specifications",
         "about_copied": "Hardware specifications copied to clipboard",
         # Atomic Recovery
-        "recovery_grp_title": "Atomic System Recovery (rpm-ostree)",
+        "recovery_grp_title": "Atomic System Recovery",
         "recovery_grp_desc": "Inspect OS deployment snapshots, pin safe checkpoints, or roll back instantly.",
         "recovery_pin_btn": "Pin Current Deployment",
         "recovery_unpin_btn": "Unpin Deployment",
@@ -341,6 +343,8 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "notif_open_updates": "Open Updates",
         # Sadeem Menu settings
         "tab_menu": "Sadeem Menu",
+        "menu_tab_appearance": "Appearance & Dimensions",
+        "menu_tab_content": "Content & Shortcuts",
         "menu_banner_title": "Sadeem Menu Settings",
         "menu_banner_desc": "Customize menu dimensions, transparency, smart groups, Super key shortcut, and layout.",
         "menu_schema_missing_title": "Sadeem Menu Schema Not Installed",
@@ -391,6 +395,8 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "menu_reset_confirm_btn": "Reset",
         # Sadeem Bar settings
         "tab_bar": "Taskbar and Dock",
+        "bar_tab_shape": "Shape & Position",
+        "bar_tab_behavior": "Behavior & Interaction",
         "bar_banner_title": "Taskbar and Dock (Sadeem Bar)",
         "bar_banner_desc": "Customize floating islands, unified taskbar, dock mode, geometry, opacity, and indicators.",
         "bar_schema_missing_title": "Sadeem Bar Schema Not Installed",
@@ -951,6 +957,8 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         # Appearance
         "colors_banner_title": "المظهر والتخصيص",
         "colors_banner_desc": "خصص الطراز الداكن أو الفاتح، وألوان التمييز، والخلفيات، والسمات، والخطوط، وشاشة القفل.",
+        "app_tab_style": "النمط والخلفيات",
+        "app_tab_themes": "السمات والخطوط والقفل",
         "app_style_grp": "طراز الواجهة العام",
         "app_style_title": "نمط الألوان العام",
         "app_style_desc": "التبديل الفوري بين المظهر الداكن والمظهر الفاتح للنظام والتطبيقات",
@@ -1139,10 +1147,10 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "about_copy_btn": "نسخ المواصفات",
         "about_copied": "تم نسخ مواصفات الجهاز إلى الحافظة",
         # Recovery
-        "recovery_grp_title": "التعافي الذري (Atomic Recovery)",
-        "recovery_grp_desc": "استعراض نقاط نشر rpm-ostree وتثبيت النقطة الحالية أو العودة للإصدار السابق.",
-        "recovery_pin_btn": "تثبيت النقطة الحالية (ostree admin pin)",
-        "recovery_unpin_btn": "إلغاء التثبيت (Unpin)",
+        "recovery_grp_title": "التعافي الذري",
+        "recovery_grp_desc": "استعراض نقاط النظام وتثبيت النقطة الحالية أو العودة للإصدار السابق.",
+        "recovery_pin_btn": "تثبيت النقطة الحالية",
+        "recovery_unpin_btn": "إلغاء التثبيت",
         "recovery_pin_confirm_title": "تثبيت نقطة النشر الحالية؟",
         "recovery_pin_confirm_body": "يمنع التثبيت حذف نقطة النظام الحالية ({version}) أثناء التنظيف التلقائي لاحقاً.",
         "recovery_pin_done": "تم تحديث تثبيت نقطة النشر بنجاح",
@@ -1152,7 +1160,7 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "rollback_prev_title": "الإصدار السابق المتاح للعودة",
         "rollback_none_title": "لا يتوفر إصدار سابق",
         "rollback_none_desc": "لا يوجد إصدار سابق محفوظ للعودة إليه حالياً.",
-        "rollback_btn": "التراجع للإصدار السابق (rpm-ostree rollback)",
+        "rollback_btn": "التراجع للإصدار السابق",
         "rollback_confirm_title": "التراجع بالنظام إلى الإصدار السابق؟",
         "rollback_confirm_body": "سيُفعَّل الإصدار السابق ({version}) بعد إعادة التشغيل دون حذف أي من ملفاتك الشخصية.",
         "rollback_confirm_action": "تراجع للإصدار السابق",
@@ -1182,6 +1190,8 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "notif_open_updates": "فتح التحديثات",
         # Sadeem Menu
         "tab_menu": "قائمة سديم",
+        "menu_tab_appearance": "المظهر والأبعاد",
+        "menu_tab_content": "المحتوى والاختصارات",
         "menu_banner_title": "إعدادات قائمة سديم",
         "menu_banner_desc": "تخصيص أبعاد القائمة وشفافية الخلفية والمجموعات الذكية واختصار مفتاح البداية وتخطيط التطبيقات.",
         "menu_schema_missing_title": "مخطط قائمة سديم غير مثبت",
@@ -1232,6 +1242,8 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "menu_reset_confirm_btn": "إعادة الضبط",
         # Sadeem Bar
         "tab_bar": "شريط المهام والحوض",
+        "bar_tab_shape": "الشكل والموضع",
+        "bar_tab_behavior": "السلوك والتفاعل",
         "bar_banner_title": "شريط المهام والحوض (شريط سديم)",
         "bar_banner_desc": "تخصيص الجزر العائمة أو شريط المهام الموحد أو حوض التطبيقات والموقع والشكل والشفافية.",
         "bar_schema_missing_title": "مخطط إعدادات شريط سديم غير مثبت",

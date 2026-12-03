@@ -182,13 +182,12 @@ def build_bar_page(
     *,
     signals: SignalRegistry,
     on_toast: Optional[Callable[[str], None]] = None,
-) -> tuple[Adw.PreferencesPage, dict[str, Any]]:
-    """Build Sadeem Bar (org.sadeem.bar) preferences page and return (page, widgets_dict)."""
-    page = Adw.PreferencesPage()
-
+) -> tuple[Gtk.Widget, dict[str, Any]]:
+    """Build Sadeem Bar (org.sadeem.bar) page split into Shape & Position and Behavior & Interaction tabs."""
     if settings is None:
         settings = open_sadeem_bar_settings()
     if settings is None:
+        page = Adw.PreferencesPage()
         missing_group = Adw.PreferencesGroup()
         missing_row = Adw.ActionRow(title=t("bar_schema_missing_title"), subtitle=t("bar_schema_missing_desc"))
         missing_row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon(["dialog-warning-symbolic", "dialog-information-symbolic"])))
@@ -199,9 +198,12 @@ def build_bar_page(
     syncing: set[str] = set()
     widgets: dict[str, Any] = {}
 
-    # 1. Style & Position
+    shape_page = Adw.PreferencesPage()
+    behavior_page = Adw.PreferencesPage()
+
+    # Tab 1: Style & Position, Shape & Corners, Visible Items
     grp_layout = Adw.PreferencesGroup(title=t("bar_grp_layout"))
-    page.add(grp_layout)
+    shape_page.add(grp_layout)
 
     mode_row = Adw.ComboRow(
         title=t("bar_mode_title"),
@@ -269,7 +271,7 @@ def build_bar_page(
 
     # 2. Shape & Corners
     grp_shape = Adw.PreferencesGroup(title=t("bar_grp_shape"))
-    page.add(grp_shape)
+    shape_page.add(grp_shape)
 
     custom_rad_row, custom_rad_scale, custom_rad_lbl = _make_scale_row(
         t("bar_radius_custom_title"), t("bar_radius_custom_desc"), 0, 32, 1, 0, lambda v: f"{int(round(v))}px"
@@ -326,7 +328,7 @@ def build_bar_page(
 
     # 3. Visible Items
     grp_items = Adw.PreferencesGroup(title=t("bar_grp_items"))
-    page.add(grp_items)
+    shape_page.add(grp_items)
     for key, title_k, desc_k in (
         ("show-apps-button", "bar_show_apps_title", "bar_show_apps_desc"),
         ("show-trash", "bar_show_trash_title", "bar_show_trash_desc"),
@@ -337,9 +339,9 @@ def build_bar_page(
         grp_items.add(sw)
         widgets[key] = sw
 
-    # 4. Intelligence & Interaction
+    # Tab 2: Behavior & Interaction
     grp_behavior = Adw.PreferencesGroup(title=t("bar_grp_behavior"))
-    page.add(grp_behavior)
+    behavior_page.add(grp_behavior)
 
     vis_row = Adw.ComboRow(
         title=t("bar_vis_title"),
@@ -395,7 +397,7 @@ def build_bar_page(
 
     # 5. Window Previews & Multi-Monitor
     grp_previews_mon = Adw.PreferencesGroup(title=t("bar_grp_previews_mon"))
-    page.add(grp_previews_mon)
+    behavior_page.add(grp_previews_mon)
 
     previews_row = Adw.SwitchRow(title=t("bar_previews_title"), subtitle=t("bar_previews_desc"))
     bind_switch_row(settings, "window-previews", previews_row, syncing=syncing, signals=signals)
@@ -426,7 +428,7 @@ def build_bar_page(
 
     # 6. Reset
     grp_reset = Adw.PreferencesGroup(title=t("bar_grp_reset"))
-    page.add(grp_reset)
+    behavior_page.add(grp_reset)
     reset_row = Adw.ActionRow(title=t("bar_reset_title"), subtitle=t("bar_reset_desc"))
     btn_reset = Gtk.Button(label=t("bar_reset_btn"))
     btn_reset.set_valign(Gtk.Align.CENTER)
@@ -445,7 +447,37 @@ def build_bar_page(
     grp_reset.add(reset_row)
     widgets["reset-btn"] = btn_reset
 
-    return page, widgets
+    return _wrap_segmented_tabs([
+        ("shape", t("bar_tab_shape"), safe_icon(["view-grid-symbolic", "preferences-desktop-display-symbolic"]), shape_page),
+        ("behavior", t("bar_tab_behavior"), safe_icon(["preferences-system-symbolic", "input-mouse-symbolic"]), behavior_page),
+    ]), widgets
+
+
+def _wrap_segmented_tabs(tabs: list[tuple[str, str, str, Gtk.Widget]]) -> Gtk.Box:
+    """Wrap subpage widgets with a calm Adw.ToggleGroup segmented bar and ViewStack."""
+    root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    root.set_vexpand(True)
+
+    stack = Adw.ViewStack()
+    stack.set_vexpand(True)
+
+    bar = Adw.ToggleGroup()
+    bar.add_css_class("sadeem-segmented-bar")
+    bar.set_halign(Gtk.Align.CENTER)
+    bar.set_margin_top(12)
+    bar.set_margin_bottom(4)
+
+    for name, label, icon_name, child in tabs:
+        stack.add_named(child, name)
+        bar.add(Adw.Toggle(name=name, label=label, icon_name=icon_name))
+
+    if tabs:
+        bar.set_active_name(tabs[0][0])
+    bar.connect("notify::active-name", lambda g, _p: g.get_active_name() and stack.set_visible_child_name(g.get_active_name()))
+
+    root.append(bar)
+    root.append(stack)
+    return root
 
 
 def _bind_disabled_smart_group(
@@ -503,13 +535,12 @@ def build_menu_page(
     signals: SignalRegistry,
     parent_window: Optional[Gtk.Window] = None,
     on_toast: Optional[Callable[[str], None]] = None,
-) -> Adw.PreferencesPage:
-    """Build Sadeem Menu (org.sadeem.menu) preferences page including width & height controls."""
-    page = Adw.PreferencesPage()
-
+) -> Gtk.Widget:
+    """Build Sadeem Menu (org.sadeem.menu) page split into Appearance & Dimensions and Content & Shortcuts tabs."""
     if settings is None:
         settings = open_sadeem_menu_settings()
     if settings is None:
+        page = Adw.PreferencesPage()
         missing_group = Adw.PreferencesGroup()
         missing_row = Adw.ActionRow(title=t("menu_schema_missing_title"), subtitle=t("menu_schema_missing_desc"))
         missing_row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon(["dialog-warning-symbolic", "dialog-information-symbolic"])))
@@ -518,10 +549,12 @@ def build_menu_page(
         return page
 
     syncing: set[str] = set()
+    app_page = Adw.PreferencesPage()
+    content_page = Adw.PreferencesPage()
 
-    # 1. Dimensions & Appearance (now includes menu-width & menu-height!)
+    # Tab 1: Dimensions & Appearance
     grp_app = Adw.PreferencesGroup(title=t("menu_grp_appearance"))
-    page.add(grp_app)
+    app_page.add(grp_app)
 
     width_adj = Gtk.Adjustment(value=1140, lower=440, upper=1800, step_increment=20, page_increment=100)
     width_row = Adw.SpinRow(title=t("menu_width_title"), subtitle=t("menu_width_desc"), adjustment=width_adj, climb_rate=10, digits=0)
@@ -545,9 +578,39 @@ def build_menu_page(
     _bind_numeric_scale(settings, "menu-opacity", op_scale, op_lbl, 10, 100, False, lambda v: f"{int(round(v))}%", syncing, signals)
     grp_app.add(op_row)
 
-    # 2. Content & Sections
+    grp_reset_app = Adw.PreferencesGroup(title=t("menu_grp_reset"))
+    app_page.add(grp_reset_app)
+
+    reset_app_row = Adw.ActionRow(title=t("menu_reset_appearance_title"), subtitle=t("menu_reset_appearance_desc"))
+    btn_reset_app = Gtk.Button(label=t("menu_reset_appearance_btn"))
+    btn_reset_app.set_valign(Gtk.Align.CENTER)
+    btn_reset_app.add_css_class("pill")
+
+    def _do_reset_app() -> None:
+        for k in ("menu-width", "menu-height", "icon-size-level", "menu-opacity"):
+            settings.reset(k)
+        if on_toast:
+            on_toast(t("menu_reset_appearance_toast"))
+
+    btn_reset_app.connect(
+        "clicked",
+        lambda _b: present_alert(
+            parent_window,
+            t("menu_reset_appearance_dlg_title"),
+            t("menu_reset_appearance_dlg_body"),
+            confirm_id="reset",
+            confirm_label=t("menu_reset_confirm_btn"),
+            cancel_label=t("btn_cancel"),
+            appearance=Adw.ResponseAppearance.SUGGESTED,
+            on_confirm=_do_reset_app,
+        ),
+    )
+    reset_app_row.add_suffix(btn_reset_app)
+    grp_reset_app.add(reset_app_row)
+
+    # Tab 2: Content & Sections, System & Shortcuts
     grp_content = Adw.PreferencesGroup(title=t("menu_grp_content"))
-    page.add(grp_content)
+    content_page.add(grp_content)
 
     sidebar_row = Adw.SwitchRow(title=t("menu_sidebar_title"), subtitle=t("menu_sidebar_desc"))
     bind_switch_row(settings, "show-all-apps-sidebar", sidebar_row, syncing=syncing, signals=signals)
@@ -594,9 +657,8 @@ def build_menu_page(
     bind_expander_row(settings, "show-recently-installed", recent_exp, [recent_row], syncing=syncing, signals=signals)
     grp_content.add(recent_exp)
 
-    # 3. System & Shortcuts
     grp_sys = Adw.PreferencesGroup(title=t("menu_grp_system"))
-    page.add(grp_sys)
+    content_page.add(grp_sys)
     power_row = Adw.SwitchRow(title=t("menu_power_title"), subtitle=t("menu_power_desc"))
     bind_switch_row(settings, "show-power-buttons", power_row, syncing=syncing, signals=signals)
     grp_sys.add(power_row)
@@ -604,36 +666,8 @@ def build_menu_page(
     bind_switch_row(settings, "bind-super-key", super_row, syncing=syncing, signals=signals)
     grp_sys.add(super_row)
 
-    # 4. Reset
-    grp_reset = Adw.PreferencesGroup(title=t("menu_grp_reset"))
-    page.add(grp_reset)
-
-    reset_app_row = Adw.ActionRow(title=t("menu_reset_appearance_title"), subtitle=t("menu_reset_appearance_desc"))
-    btn_reset_app = Gtk.Button(label=t("menu_reset_appearance_btn"))
-    btn_reset_app.set_valign(Gtk.Align.CENTER)
-    btn_reset_app.add_css_class("pill")
-
-    def _do_reset_app() -> None:
-        for k in ("menu-width", "menu-height", "icon-size-level", "menu-opacity"):
-            settings.reset(k)
-        if on_toast:
-            on_toast(t("menu_reset_appearance_toast"))
-
-    btn_reset_app.connect(
-        "clicked",
-        lambda _b: present_alert(
-            parent_window,
-            t("menu_reset_appearance_dlg_title"),
-            t("menu_reset_appearance_dlg_body"),
-            confirm_id="reset",
-            confirm_label=t("menu_reset_confirm_btn"),
-            cancel_label=t("btn_cancel"),
-            appearance=Adw.ResponseAppearance.SUGGESTED,
-            on_confirm=_do_reset_app,
-        ),
-    )
-    reset_app_row.add_suffix(btn_reset_app)
-    grp_reset.add(reset_app_row)
+    grp_reset_lay = Adw.PreferencesGroup(title=t("menu_grp_reset"))
+    content_page.add(grp_reset_lay)
 
     reset_lay_row = Adw.ActionRow(title=t("menu_reset_layout_title"), subtitle=t("menu_reset_layout_desc"))
     btn_reset_lay = Gtk.Button(label=t("menu_reset_layout_btn"))
@@ -660,8 +694,12 @@ def build_menu_page(
         ),
     )
     reset_lay_row.add_suffix(btn_reset_lay)
-    grp_reset.add(reset_lay_row)
-    return page
+    grp_reset_lay.add(reset_lay_row)
+
+    return _wrap_segmented_tabs([
+        ("appearance", t("menu_tab_appearance"), safe_icon(["view-app-grid-symbolic", "preferences-desktop-appearance-symbolic"]), app_page),
+        ("content", t("menu_tab_content"), safe_icon(["view-list-symbolic", "preferences-desktop-keyboard-shortcuts-symbolic"]), content_page),
+    ])
 
 
 def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:

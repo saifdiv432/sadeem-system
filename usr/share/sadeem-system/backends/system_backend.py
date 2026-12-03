@@ -262,6 +262,91 @@ def set_ntp_enabled(enabled: bool, *, runner: Optional[Callable[..., Any]] = Non
     return res.returncode == 0
 
 
+def parse_lsblk_disks(raw_output: Optional[str]) -> list[dict[str, Any]]:
+    """Parse `lsblk -b -d -n -o NAME,TYPE,SIZE,MODEL,RM` output for real internal physical disks."""
+    disks: list[dict[str, Any]] = []
+    if not isinstance(raw_output, str) or not raw_output.strip():
+        return disks
+    for line in raw_output.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        parts = stripped.split(None, 3)
+        if len(parts) < 4:
+            continue
+        name, dev_type, size_str, tail = parts
+        if dev_type != "disk":
+            continue
+        if name.startswith(("loop", "zram", "ram", "sr", "fd")):
+            continue
+        rest_tokens = tail.rsplit(None, 1)
+        if len(rest_tokens) == 1:
+            model = ""
+            rm_flag = rest_tokens[0]
+        else:
+            model = rest_tokens[0].strip()
+            rm_flag = rest_tokens[1].strip()
+        if rm_flag == "1":
+            continue
+        try:
+            size_bytes = int(size_str)
+        except ValueError:
+            continue
+        if size_bytes <= 0:
+            continue
+        disks.append({"name": name, "size_bytes": size_bytes, "model": model})
+    return disks
+
+
+def _format_disk_tag(disk: dict[str, Any]) -> str:
+    """Format a concise per-disk label such as '128 GB NVMe' or '1000 GB Toshiba'."""
+    size_bytes = int(disk.get("size_bytes", 0))
+    name = str(disk.get("name") or "")
+    model = str(disk.get("model") or "").strip()
+
+    gb = size_bytes / (1000 ** 3)
+    if gb >= 1050:
+        cap = f"{gb / 1000:.2f} TB".rstrip("0").rstrip(".")
+    else:
+        cap = f"{gb:.0f} GB"
+
+    brand = ""
+    if model:
+        first_word = model.split()[0].strip("-_")
+        if first_word.isalpha() and len(first_word) >= 3:
+            brand = first_word.title()
+    if not brand and name.startswith("nvme"):
+        brand = "NVMe"
+    return f"{cap} {brand}".strip()
+
+
+def format_storage_summary(disks: list[dict[str, Any]], free_bytes: Optional[int]) -> str:
+    """Format combined multi-disk capacity and writable free space cleanly."""
+    free_suffix = ""
+    if free_bytes is not None and free_bytes >= 0:
+        free_gb = free_bytes / (1000 ** 3)
+        if free_gb >= 1000:
+            free_suffix = f"{free_gb / 1000:.2f} TB free"
+        else:
+            free_suffix = f"{free_gb:.0f} GB free"
+
+    if disks:
+        total_bytes = sum(int(d.get("size_bytes", 0)) for d in disks)
+        total_gb = total_bytes / (1000 ** 3)
+        total_str = f"{total_gb / 1000:.2f} TB" if total_gb >= 1000 else f"{total_gb:.0f} GB"
+        if len(disks) > 1:
+            breakdown = " + ".join(_format_disk_tag(d) for d in disks)
+            base = f"{total_str} ({breakdown})"
+        else:
+            tag = _format_disk_tag(disks[0])
+            base = tag if len(tag.split()) > 2 else total_str
+        return f"{base} • {free_suffix}" if free_suffix else base
+
+    if free_suffix:
+        return free_suffix
+    return "-"
+
+
 def collect_hardware_specs() -> dict[str, str]:
     """Gather accurate OS, CPU, GPU, RAM + ZRAM, disk, kernel, GNOME, and hostname facts."""
     os_name = "Sadeem OS"
@@ -339,12 +424,22 @@ def collect_hardware_specs() -> dict[str, str]:
                     break
         if chosen is None:
             chosen = shutil.disk_usage("/")
-        total_gb = chosen.total / (1000 ** 3)
-        free_gb = chosen.free / (1000 ** 3)
-        if total_gb >= 1000:
-            disk_str = f"{total_gb / 1000:.2f} TB ({free_gb:.0f} GB free)"
+
+        disks: list[dict[str, Any]] = []
+        if shutil.which("lsblk"):
+            lb = run_command(["lsblk", "-b", "-d", "-n", "-o", "NAME,TYPE,SIZE,MODEL,RM"], timeout=5)
+            if lb.returncode == 0 and lb.stdout:
+                disks = parse_lsblk_disks(lb.stdout)
+
+        if disks:
+            disk_str = format_storage_summary(disks, chosen.free)
         else:
-            disk_str = f"{total_gb:.0f} GB ({free_gb:.0f} GB free)"
+            total_gb = chosen.total / (1000 ** 3)
+            free_gb = chosen.free / (1000 ** 3)
+            if total_gb >= 1000:
+                disk_str = f"{total_gb / 1000:.2f} TB ({free_gb:.0f} GB free)"
+            else:
+                disk_str = f"{total_gb:.0f} GB ({free_gb:.0f} GB free)"
     except Exception:
         pass
 

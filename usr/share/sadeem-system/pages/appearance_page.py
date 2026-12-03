@@ -101,8 +101,8 @@ def _bind_font_dialog_row(
     return row
 
 
-class AppearancePage(Gtk.ScrolledWindow):
-    """Full Appearance page combining style, accent colors, wallpapers, themes, fonts, and lock clock."""
+class AppearancePage(Gtk.Box):
+    """Full Appearance page split cleanly into Style & Wallpapers and Themes, Fonts & Lock Screen tabs."""
 
     def __init__(
         self,
@@ -112,29 +112,64 @@ class AppearancePage(Gtk.ScrolledWindow):
         on_toast: Optional[Callable[[str], None]] = None,
         parent_window: Optional[Gtk.Window] = None,
     ) -> None:
-        super().__init__()
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.set_vexpand(True)
-        self.set_overlay_scrolling(False)
         self._signals = signals
         self._on_toast = on_toast
         self._parent_window = parent_window
         self._color_updating = False
         self._live_css_provider = live_css_provider
 
+        iface_gs = open_gsettings("org.gnome.desktop.interface")
+
+        self._stack = Adw.ViewStack()
+        self._stack.set_vexpand(True)
+        self._stack.add_named(self._wrap_scroll(self._build_style_tab(iface_gs)), "style")
+        self._stack.add_named(self._wrap_scroll(self._build_themes_tab(iface_gs)), "themes")
+
+        bar = Adw.ToggleGroup()
+        bar.add_css_class("sadeem-segmented-bar")
+        bar.set_halign(Gtk.Align.CENTER)
+        bar.set_margin_top(12)
+        bar.set_margin_bottom(4)
+        bar.add(Adw.Toggle(
+            name="style",
+            label=t("app_tab_style"),
+            icon_name=safe_icon(["applications-graphics-symbolic", "preferences-desktop-wallpaper-symbolic"]),
+        ))
+        bar.add(Adw.Toggle(
+            name="themes",
+            label=t("app_tab_themes"),
+            icon_name=safe_icon(["preferences-desktop-theme-symbolic", "font-x-generic-symbolic"]),
+        ))
+        bar.set_active_name("style")
+        bar.connect("notify::active-name", lambda g, _p: g.get_active_name() and self._stack.set_visible_child_name(g.get_active_name()))
+        self._tab_bar = bar
+
+        self.append(bar)
+        self.append(self._stack)
+
+        self.set_color(detect_current_color(), is_init=True)
+        self._populate_wallpapers_async()
+
+    def _wrap_scroll(self, root: Gtk.Widget) -> Gtk.ScrolledWindow:
+        sc = Gtk.ScrolledWindow()
+        sc.set_vexpand(True)
+        sc.set_overlay_scrolling(False)
         clamp = Adw.Clamp()
         clamp.set_maximum_size(720)
         clamp.set_tightening_threshold(520)
-        self.set_child(clamp)
+        clamp.set_child(root)
+        sc.set_child(clamp)
+        return sc
 
+    def _build_style_tab(self, iface_gs: Optional[Gio.Settings]) -> Gtk.Box:
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
         root.set_margin_top(18)
         root.set_margin_bottom(24)
         root.set_margin_start(18)
         root.set_margin_end(18)
-        clamp.set_child(root)
-
-        iface_gs = open_gsettings("org.gnome.desktop.interface")
 
         # 1. Dark / Light Visual Style Cards
         style_grp = Adw.PreferencesGroup(title=t("app_style_grp"), description=t("app_style_desc"))
@@ -176,12 +211,12 @@ class AppearancePage(Gtk.ScrolledWindow):
 
         _sync_scheme_ui()
         if iface_gs is not None and gsettings_has_key(iface_gs, "color-scheme"):
-            signals.connect(iface_gs, "changed::color-scheme", _sync_scheme_ui)
+            self._signals.connect(iface_gs, "changed::color-scheme", _sync_scheme_ui)
         else:
             btn_dark.set_sensitive(False)
             btn_light.set_sensitive(False)
 
-        # 2. Accent Colors + Inline Compact Custom Picker (28-32px circles, zero broken preview box)
+        # 2. Accent Colors + Inline Compact Custom Picker (centered, no #HEX description clutter)
         self.preset_group = Adw.PreferencesGroup(title=t("colors_presets_title"))
         self.restore_btn = Gtk.Button()
         restore_content = Adw.ButtonContent(
@@ -200,7 +235,6 @@ class AppearancePage(Gtk.ScrolledWindow):
             orientation=Gtk.Orientation.HORIZONTAL,
             spacing=8,
             halign=Gtk.Align.CENTER,
-            hexpand=True,
             margin_top=10,
             margin_bottom=10,
         )
@@ -209,7 +243,7 @@ class AppearancePage(Gtk.ScrolledWindow):
         for i, hex_code in enumerate(PRESET_HEXES):
             name = color_names[i] if i < len(color_names) else hex_code
             btn = Gtk.Button()
-            btn.set_tooltip_text(f"{name} ({hex_code})")
+            btn.set_tooltip_text(name)
             btn.add_css_class("color-circle")
             btn.add_css_class(f"preset-color-{i}")
             btn.set_size_request(30, 30)
@@ -224,22 +258,25 @@ class AppearancePage(Gtk.ScrolledWindow):
             self.preset_buttons.append((btn, hex_code, icon))
 
         sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-        sep.set_margin_start(6)
-        sep.set_margin_end(4)
+        sep.set_margin_start(4)
+        sep.set_margin_end(2)
         palette_box.append(sep)
 
         color_dlg = Gtk.ColorDialog.new()
         color_dlg.set_with_alpha(False)
         self.color_dialog_btn = Gtk.ColorDialogButton.new(color_dlg)
+        self.color_dialog_btn.add_css_class("sadeem-color-picker")
+        self.color_dialog_btn.set_size_request(34, 30)
         self.color_dialog_btn.set_valign(Gtk.Align.CENTER)
+        self.color_dialog_btn.set_halign(Gtk.Align.CENTER)
         self.color_dialog_btn.set_tooltip_text(t("colors_custom_title"))
         self.color_dialog_btn.connect("notify::rgba", self._on_color_dialog_changed)
         palette_box.append(self.color_dialog_btn)
 
-        preset_row.set_child(palette_box)
+        center_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, halign=Gtk.Align.CENTER, hexpand=True)
+        center_wrap.append(palette_box)
+        preset_row.set_child(center_wrap)
         self.preset_group.add(preset_row)
-
-        self.set_color(detect_current_color(), is_init=True)
 
         # 3. Wallpaper Gallery + "Add Picture..."
         wall_grp = Adw.PreferencesGroup(
@@ -268,29 +305,34 @@ class AppearancePage(Gtk.ScrolledWindow):
         wall_row.set_activatable(False)
         wall_row.set_child(self._wall_flow)
         wall_grp.add(wall_row)
-        self._populate_wallpapers_async()
+        return root
 
-        # 4. Desktop Themes (Icons, Cursor, Shell, GTK3)
-        tweaks_grp = Adw.PreferencesGroup()
-        root.append(tweaks_grp)
+    def _build_themes_tab(self, iface_gs: Optional[Gio.Settings]) -> Gtk.Box:
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        root.set_valign(Gtk.Align.START)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
 
-        themes_exp = Adw.ExpanderRow(
+        # 1. Desktop Themes directly in clean PreferencesGroup (no collapsed ExpanderRow)
+        themes_grp = Adw.PreferencesGroup(
             title=t("themes_exp_title"),
-            subtitle=t("themes_exp_desc"),
+            description=t("themes_exp_desc"),
         )
-        tweaks_grp.add(themes_exp)
-        self._build_theme_selectors(themes_exp, iface_gs)
+        root.append(themes_grp)
+        self._build_theme_selectors(themes_grp, iface_gs)
 
-        # 5. Fonts & Scaling
-        fonts_exp = Adw.ExpanderRow(
+        # 2. Fonts & Scaling directly in clean PreferencesGroup
+        fonts_grp = Adw.PreferencesGroup(
             title=t("fonts_exp_title"),
-            subtitle=t("fonts_exp_desc"),
+            description=t("fonts_exp_desc"),
         )
-        tweaks_grp.add(fonts_exp)
-        self._build_font_selectors(fonts_exp, iface_gs)
+        root.append(fonts_grp)
+        self._build_font_selectors(fonts_grp, iface_gs)
 
-        # 6. Lock Screen & Adwaita Lock Clock Card
-        lock_grp = Adw.PreferencesGroup(title=t("lockclock_card_title"), description=t("lockclock_card_desc"))
+        # 3. Single clean Lock Screen & Adwaita Lock Clock Card
+        lock_grp = Adw.PreferencesGroup(title=t("lockclock_exp_title"))
         root.append(lock_grp)
 
         lc_gs = open_gsettings("org.gnome.shell.extensions.adwaita-lock-clock")
@@ -314,6 +356,7 @@ class AppearancePage(Gtk.ScrolledWindow):
         btn_lc.connect("clicked", _open_lc_prefs)
         lc_prefs_row.add_suffix(btn_lc)
         lock_grp.add(lc_prefs_row)
+        return root
 
     def _notify(self, msg: str) -> None:
         if self._on_toast is not None:
@@ -329,7 +372,6 @@ class AppearancePage(Gtk.ScrolledWindow):
         pal = compute_color_palette(hex_code)
         hex_norm = pal["hex"]
         self.restore_btn.set_sensitive(hex_norm.lower() != "#7a1c33")
-        self.preset_group.set_description(t("colors_current", color=hex_norm.upper()))
 
         self._color_updating = True
         rgba = Gdk.RGBA()
@@ -430,7 +472,7 @@ class AppearancePage(Gtk.ScrolledWindow):
 
         dlg.open(self._parent_window, None, _done)
 
-    def _build_theme_selectors(self, exp: Adw.ExpanderRow, iface_gs: Optional[Gio.Settings]) -> None:
+    def _build_theme_selectors(self, grp: Adw.PreferencesGroup, iface_gs: Optional[Gio.Settings]) -> None:
         row_map: dict[str, Adw.ComboRow] = {}
         for key, title_k in (
             ("icon-theme", "theme_icons_title"),
@@ -439,13 +481,13 @@ class AppearancePage(Gtk.ScrolledWindow):
         ):
             row = Adw.ComboRow(title=t(title_k), model=Gtk.StringList.new(["..."]))
             row.set_sensitive(False)
-            exp.add_row(row)
+            grp.add(row)
             row_map[key] = row
 
         shell_gs = open_gsettings("org.gnome.shell.extensions.user-theme")
         shell_row = Adw.ComboRow(title=t("theme_shell_title"), model=Gtk.StringList.new(["..."]))
         shell_row.set_sensitive(False)
-        exp.add_row(shell_row)
+        grp.add(shell_row)
 
         def _scan_themes() -> None:
             icons = list_installed_icon_themes()
@@ -478,7 +520,7 @@ class AppearancePage(Gtk.ScrolledWindow):
 
         submit_bg(_scan_themes)
 
-    def _build_font_selectors(self, exp: Adw.ExpanderRow, iface_gs: Optional[Gio.Settings]) -> None:
+    def _build_font_selectors(self, grp: Adw.PreferencesGroup, iface_gs: Optional[Gio.Settings]) -> None:
         if iface_gs is None:
             return
         for key, title_k in (
@@ -487,7 +529,7 @@ class AppearancePage(Gtk.ScrolledWindow):
             ("monospace-font-name", "font_mono_title"),
         ):
             if gsettings_has_key(iface_gs, key):
-                exp.add_row(_bind_font_dialog_row(iface_gs, key, t(title_k), signals=self._signals))
+                grp.add(_bind_font_dialog_row(iface_gs, key, t(title_k), signals=self._signals))
 
         if gsettings_has_key(iface_gs, "text-scaling-factor"):
             adj = Gtk.Adjustment(value=1.0, lower=0.75, upper=1.60, step_increment=0.05, page_increment=0.10)
@@ -522,7 +564,7 @@ class AppearancePage(Gtk.ScrolledWindow):
 
             scale_row.connect("notify::value", _on_spin)
             self._signals.connect(iface_gs, "changed::text-scaling-factor", _on_gs)
-            exp.add_row(scale_row)
+            grp.add(scale_row)
 
         if gsettings_has_key(iface_gs, "font-antialiasing"):
             aa_row = Adw.ComboRow(
@@ -530,7 +572,7 @@ class AppearancePage(Gtk.ScrolledWindow):
                 model=Gtk.StringList.new([t("font_aa_none"), t("font_aa_gray"), t("font_aa_rgba")]),
             )
             bind_string_combo_row(iface_gs, "font-antialiasing", aa_row, ("none", "grayscale", "rgba"), signals=self._signals)
-            exp.add_row(aa_row)
+            grp.add(aa_row)
 
         if gsettings_has_key(iface_gs, "font-hinting"):
             hint_row = Adw.ComboRow(
@@ -538,4 +580,4 @@ class AppearancePage(Gtk.ScrolledWindow):
                 model=Gtk.StringList.new([t("font_hint_none"), t("font_hint_slight"), t("font_hint_medium"), t("font_hint_full")]),
             )
             bind_string_combo_row(iface_gs, "font-hinting", hint_row, ("none", "slight", "medium", "full"), signals=self._signals)
-            exp.add_row(hint_row)
+            grp.add(hint_row)

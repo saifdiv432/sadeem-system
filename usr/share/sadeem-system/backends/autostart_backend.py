@@ -29,6 +29,7 @@ SYSTEM_AGENT_PATTERNS = (
     "user-dirs-update-gtk",
     "org.gnome.settingsdaemon",
     "evolution-alarm-notify",
+    "nvidia-settings",
 )
 
 

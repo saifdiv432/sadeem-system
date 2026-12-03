@@ -88,6 +88,12 @@ def _build_base_css() -> str:
         border: 2px solid @window_bg_color;
         box-shadow: 0 0 0 2px alpha(currentColor, 0.75);
     }
+    .sadeem-color-picker button {
+        min-width: 30px;
+        min-height: 30px;
+        padding: 3px;
+        border-radius: 9999px;
+    }
     .check-icon {
         color: #ffffff;
         -gtk-icon-size: 14px;
@@ -552,12 +558,12 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         self._activate_page(norm)
 
     # Helpers preserved for direct unit testing of Bar/Menu pages with test schemas
-    def build_bar_page(self, settings: Any = None) -> Adw.PreferencesPage:
+    def build_bar_page(self, settings: Any = None) -> Gtk.Widget:
         page, widgets = build_bar_page(settings=settings, signals=self._signals, on_toast=self.show_toast)
         self._bar_widgets = widgets
         return page
 
-    def build_menu_page(self, settings: Any = None) -> Adw.PreferencesPage:
+    def build_menu_page(self, settings: Any = None) -> Gtk.Widget:
         return build_menu_page(settings=settings, signals=self._signals, parent_window=self, on_toast=self.show_toast)
 
 

@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:1.1.0}
+Version:        %{?pkg_version}%{!?pkg_version:2.0.0}
 Release:        1
 Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
@@ -73,6 +73,11 @@ gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 %{_prefix}/lib/systemd/user/timers.target.wants/sadeem-updater-check.timer
 
 %changelog
+* Fri Dec 04 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.0.0-1
+- Reorganize Appearance into Style & Wallpapers and direct Themes, Fonts & Lock Screen tabs without #HEX clutter
+- Split Taskbar & Dock and Sadeem Menu settings into calm segmented tabs using .sadeem-segmented-bar
+- Exclude nvidia-settings from user autostart list, clean Arabic/English recovery button labels, keep Display Apply insensitive until modified, and sum all internal physical disks via lsblk in About specs
+
 * Thu Dec 03 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 1.1.0-1
 - Modular refactor into Sadeem Settings (إعدادات سديم) under usr/share/sadeem-system/ with thin launcher in usr/bin/sadeem-system
 - Remove legacy updates & drivers pages (now handled by sadeem-store) while preserving CLI --tab=updates/--tab=drivers redirection and Polkit 49-sadeem-updater.rules

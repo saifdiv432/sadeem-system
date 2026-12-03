@@ -69,10 +69,12 @@ class DisplayPage(Gtk.ScrolledWindow):
         self._root.append(self._monitors_box)
 
         self._apply_btn = Gtk.Button(label=t("disp_apply_btn"))
-        self._apply_btn.add_css_class("suggested-action")
         self._apply_btn.add_css_class("pill")
         self._apply_btn.set_halign(Gtk.Align.END)
-        self._apply_btn.set_visible(False)
+        self._apply_btn.set_visible(True)
+        self._apply_btn.set_sensitive(False)
+        self._dirty = False
+        self._syncing_controls = False
         self._apply_btn.connect("clicked", self._on_apply_clicked)
         self._root.append(self._apply_btn)
 
@@ -152,6 +154,18 @@ class DisplayPage(Gtk.ScrolledWindow):
     def _refresh_displays_async(self) -> None:
         submit_bg(lambda: GLib.idle_add(self._render_monitors, get_display_state()))
 
+    def _set_dirty(self, dirty: bool) -> None:
+        self._dirty = bool(dirty)
+        self._apply_btn.set_sensitive(self._dirty)
+        if self._dirty:
+            self._apply_btn.add_css_class("suggested-action")
+        else:
+            self._apply_btn.remove_css_class("suggested-action")
+
+    def _on_control_changed(self, *_a: Any) -> None:
+        if not self._syncing_controls:
+            self._set_dirty(True)
+
     def _render_monitors(self, st: dict[str, Any]) -> bool:
         self._state = st
         child = self._monitors_box.get_first_child()
@@ -169,72 +183,88 @@ class DisplayPage(Gtk.ScrolledWindow):
             grp.add(r)
             self._monitors_box.append(grp)
             self._apply_btn.set_visible(False)
+            self._set_dirty(False)
             return False
 
-        for mon in mons:
-            grp = Adw.PreferencesGroup(title=t("disp_monitor_name", name=mon["display_name"]))
-            modes = mon.get("modes") or []
-            cur_mode_id = mon.get("current_mode_id", "")
+        self._syncing_controls = True
+        try:
+            for mon in mons:
+                grp = Adw.PreferencesGroup(title=t("disp_monitor_name", name=mon["display_name"]))
+                modes = mon.get("modes") or []
+                cur_mode_id = mon.get("current_mode_id", "")
 
-            # Group modes by resolution
-            res_map: dict[str, list[dict[str, Any]]] = {}
-            for m in modes:
-                res_map.setdefault(m["resolution"], []).append(m)
-            res_list = sorted(res_map.keys(), key=lambda r: tuple(int(x) for x in r.split("x")), reverse=True)
+                # Group modes by resolution
+                res_map: dict[str, list[dict[str, Any]]] = {}
+                for m in modes:
+                    res_map.setdefault(m["resolution"], []).append(m)
+                res_list = sorted(res_map.keys(), key=lambda r: tuple(int(x) for x in r.split("x")), reverse=True)
 
-            cur_mode = next((m for m in modes if m["id"] == cur_mode_id), modes[0] if modes else None)
-            cur_res = cur_mode["resolution"] if cur_mode else (res_list[0] if res_list else "")
+                cur_mode = next((m for m in modes if m["id"] == cur_mode_id), modes[0] if modes else None)
+                cur_res = cur_mode["resolution"] if cur_mode else (res_list[0] if res_list else "")
 
-            res_row = Adw.ComboRow(title=t("disp_resolution"), model=Gtk.StringList.new(res_list or ["-"]))
-            if cur_res in res_list:
-                res_row.set_selected(res_list.index(cur_res))
+                res_row = Adw.ComboRow(title=t("disp_resolution"), model=Gtk.StringList.new(res_list or ["-"]))
+                if cur_res in res_list:
+                    res_row.set_selected(res_list.index(cur_res))
 
-            rr_row = Adw.ComboRow(title=t("disp_refresh"))
-            scale_row = Adw.ComboRow(title=t("disp_scale"))
-            ori_row = Adw.ComboRow(
-                title=t("disp_orientation"),
-                model=Gtk.StringList.new([t("disp_ori_normal"), t("disp_ori_left"), t("disp_ori_right"), t("disp_ori_flipped")]),
-            )
-            cur_t = int(mon.get("transform", 0))
-            ori_row.set_selected(TRANSFORM_VALUES.index(cur_t) if cur_t in TRANSFORM_VALUES else 0)
+                rr_row = Adw.ComboRow(title=t("disp_refresh"))
+                scale_row = Adw.ComboRow(title=t("disp_scale"))
+                ori_row = Adw.ComboRow(
+                    title=t("disp_orientation"),
+                    model=Gtk.StringList.new([t("disp_ori_normal"), t("disp_ori_left"), t("disp_ori_right"), t("disp_ori_flipped")]),
+                )
+                cur_t = int(mon.get("transform", 0))
+                ori_row.set_selected(TRANSFORM_VALUES.index(cur_t) if cur_t in TRANSFORM_VALUES else 0)
 
-            state_ref: dict[str, Any] = {"modes_for_res": [], "scales_for_mode": [1.0]}
+                state_ref: dict[str, Any] = {"modes_for_res": [], "scales_for_mode": [1.0]}
 
-            def _sync_rates_and_scales(*_a: Any, rm=res_map, rl=res_list, rr_c=rr_row, sc_c=scale_row, rc=res_row, sref=state_ref, init_id=cur_mode_id, init_sc=mon.get("scale", 1.0)) -> None:
-                sel_i = int(rc.get_selected())
-                sel_res = rl[sel_i] if 0 <= sel_i < len(rl) else ""
-                m_list = sorted(rm.get(sel_res, []), key=lambda x: -x["refresh"])
-                sref["modes_for_res"] = m_list
-                rr_labels = [f"{m['refresh']:.2f} Hz" for m in m_list] or ["-"]
-                rr_c.set_model(Gtk.StringList.new(rr_labels))
-                m_idx = next((idx for idx, m in enumerate(m_list) if m["id"] == init_id), 0)
-                rr_c.set_selected(m_idx)
+                def _sync_rates_and_scales(*_a: Any, rm=res_map, rl=res_list, rr_c=rr_row, sc_c=scale_row, rc=res_row, sref=state_ref, init_id=cur_mode_id, init_sc=mon.get("scale", 1.0)) -> None:
+                    was_syncing = self._syncing_controls
+                    self._syncing_controls = True
+                    try:
+                        sel_i = int(rc.get_selected())
+                        sel_res = rl[sel_i] if 0 <= sel_i < len(rl) else ""
+                        m_list = sorted(rm.get(sel_res, []), key=lambda x: -x["refresh"])
+                        sref["modes_for_res"] = m_list
+                        rr_labels = [f"{m['refresh']:.2f} Hz" for m in m_list] or ["-"]
+                        rr_c.set_model(Gtk.StringList.new(rr_labels))
+                        m_idx = next((idx for idx, m in enumerate(m_list) if m["id"] == init_id), 0)
+                        rr_c.set_selected(m_idx)
 
-                chosen_m = m_list[m_idx] if m_list else None
-                scales = chosen_m["scales"] if chosen_m else [1.0]
-                sref["scales_for_mode"] = scales
-                sc_labels = [f"{int(round(s * 100))}%" for s in scales]
-                sc_c.set_model(Gtk.StringList.new(sc_labels))
-                sc_idx = min(range(len(scales)), key=lambda j: abs(scales[j] - float(init_sc))) if scales else 0
-                sc_c.set_selected(sc_idx)
+                        chosen_m = m_list[m_idx] if m_list else None
+                        scales = chosen_m["scales"] if chosen_m else [1.0]
+                        sref["scales_for_mode"] = scales
+                        sc_labels = [f"{int(round(s * 100))}%" for s in scales]
+                        sc_c.set_model(Gtk.StringList.new(sc_labels))
+                        sc_idx = min(range(len(scales)), key=lambda j: abs(scales[j] - float(init_sc))) if scales else 0
+                        sc_c.set_selected(sc_idx)
+                    finally:
+                        self._syncing_controls = was_syncing
+                    if not was_syncing:
+                        self._set_dirty(True)
 
-            _sync_rates_and_scales()
-            res_row.connect("notify::selected", _sync_rates_and_scales)
+                _sync_rates_and_scales()
+                res_row.connect("notify::selected", _sync_rates_and_scales)
+                rr_row.connect("notify::selected", self._on_control_changed)
+                scale_row.connect("notify::selected", self._on_control_changed)
+                ori_row.connect("notify::selected", self._on_control_changed)
 
-            grp.add(res_row)
-            grp.add(rr_row)
-            grp.add(scale_row)
-            grp.add(ori_row)
-            self._monitors_box.append(grp)
-            self._mon_controls.append({
-                "mon": mon,
-                "state_ref": state_ref,
-                "rr_row": rr_row,
-                "scale_row": scale_row,
-                "ori_row": ori_row,
-            })
+                grp.add(res_row)
+                grp.add(rr_row)
+                grp.add(scale_row)
+                grp.add(ori_row)
+                self._monitors_box.append(grp)
+                self._mon_controls.append({
+                    "mon": mon,
+                    "state_ref": state_ref,
+                    "rr_row": rr_row,
+                    "scale_row": scale_row,
+                    "ori_row": ori_row,
+                })
+        finally:
+            self._syncing_controls = False
 
         self._apply_btn.set_visible(True)
+        self._set_dirty(False)
         return False
 
     def _on_apply_clicked(self, _btn: Gtk.Button) -> None:

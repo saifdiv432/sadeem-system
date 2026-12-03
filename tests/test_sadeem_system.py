@@ -771,7 +771,10 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                 self.assertTrue(hasattr(win._ensure_page("about"), "btn_pin"))
                 self.assertTrue(hasattr(win._ensure_page("about"), "btn_rollback"))
 
-                # Switch internal Adw.ToggleGroup tabs on Devices (mouse/printers/a11y), Language (locale/keyboard), Privacy (security/wellbeing)
+                # Switch internal Adw.ToggleGroup tabs on Appearance (style/themes), Devices, Language, Privacy
+                win._appearance_page._stack.set_visible_child_name("themes")
+                self.assertEqual(win._appearance_page._stack.get_visible_child_name(), "themes")
+                self.assertFalse(win._appearance_page.preset_group.get_description() or "")
                 win._devices_page._stack.set_visible_child_name("a11y")
                 self.assertEqual(win._devices_page._stack.get_visible_child_name(), "a11y")
                 win._language_page._stack.set_visible_child_name("keyboard")
@@ -779,14 +782,23 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                 win._privacy_page._stack.set_visible_child_name("wellbeing")
                 self.assertEqual(win._privacy_page._stack.get_visible_child_name(), "wellbeing")
 
+                # Display Apply button stays insensitive until user actually changes a control
+                disp = win._ensure_page("displays")
+                self.assertFalse(disp._apply_btn.get_sensitive())
+                disp._set_dirty(True)
+                self.assertTrue(disp._apply_btn.get_sensitive())
+                disp._set_dirty(False)
+                self.assertFalse(disp._apply_btn.get_sensitive())
+
                 # Sidebar instant search test: rollback now lives in About Sadeem & Atomic Recovery
                 win._search_entry.set_text("rollback")
                 self.assertTrue(win._nav_rows["about"].get_visible())
                 self.assertFalse(win._nav_rows["bluetooth"].get_visible())
                 win._search_entry.set_text("")
 
-                # Bar bindings fixture test
-                win.build_bar_page(settings=gs)
+                # Bar bindings + segmented tabs fixture test
+                bar_root = win.build_bar_page(settings=gs)
+                self.assertIsInstance(bar_root, Gtk.Box)
                 w = win._bar_widgets
                 self.assertFalse(w["corner-radius-custom-row"].get_visible())
                 w["corner-radius-preset"].set_selected(3)
@@ -799,6 +811,36 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
             finally:
                 win._signals.cleanup()
                 win.destroy()
+
+    def test_v2_polish_autostart_lsblk_recovery_labels(self):
+        from backends.autostart_backend import is_system_autostart_agent
+        from backends.system_backend import parse_lsblk_disks, format_storage_summary
+        from i18n import TRANSLATIONS
+
+        self.assertTrue(is_system_autostart_agent("nvidia-settings.desktop", {"exec": "nvidia-settings --load-config-only"}))
+        sample_lsblk = "\n".join([
+            "sda     disk 1000204886016 TOSHIBA MQ04ABF100 0",
+            "zram0   disk    8074035200                    0",
+            "nvme0n1 disk  128035676160 HFM128GDJTNG-8310A 0",
+            "sdb     disk   32017047552 SanDisk Ultra      1",
+        ])
+        disks = parse_lsblk_disks(sample_lsblk)
+        self.assertEqual(len(disks), 2)
+        summary = format_storage_summary(disks, 81 * (1000 ** 3))
+        self.assertIn("1.13 TB", summary)
+        self.assertIn("128 GB NVMe", summary)
+        self.assertIn("1000 GB Toshiba", summary)
+        self.assertIn("81 GB free", summary)
+
+        for lang_code in ("en", "ar"):
+            tr = TRANSLATIONS[lang_code]
+            for key in ("recovery_grp_title", "recovery_pin_btn", "recovery_unpin_btn", "rollback_btn"):
+                self.assertNotIn("rpm-ostree", tr[key])
+                self.assertNotIn("ostree admin", tr[key])
+                self.assertNotIn("Atomic Recovery", tr[key])
+                self.assertNotIn("(Unpin)", tr[key])
+            for tab_key in ("app_tab_style", "app_tab_themes", "bar_tab_shape", "bar_tab_behavior", "menu_tab_appearance", "menu_tab_content"):
+                self.assertTrue(tr[tab_key])
 
 
 if __name__ == "__main__":
