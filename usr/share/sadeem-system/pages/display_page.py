@@ -17,7 +17,6 @@ from i18n import t
 from utils import (
     SignalRegistry,
     bind_switch_row,
-    build_page_header,
     gsettings_has_key,
     open_gsettings,
     safe_icon,
@@ -45,25 +44,17 @@ class DisplayPage(Gtk.ScrolledWindow):
         self._mon_controls: list[dict[str, Any]] = []
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
-        self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         self._root.set_valign(Gtk.Align.START)
-        self._root.set_margin_top(20)
-        self._root.set_margin_bottom(28)
-        self._root.set_margin_start(20)
-        self._root.set_margin_end(20)
+        self._root.set_margin_top(18)
+        self._root.set_margin_bottom(24)
+        self._root.set_margin_start(18)
+        self._root.set_margin_end(18)
         clamp.set_child(self._root)
-
-        self._root.append(
-            build_page_header(
-                ["video-display-symbolic", "preferences-desktop-display-symbolic"],
-                t("nav_displays"),
-                t("nav_displays_desc"),
-            )
-        )
 
         # Monitors container
         self._hdr_grp = Adw.PreferencesGroup(title=t("disp_grp_monitors"))

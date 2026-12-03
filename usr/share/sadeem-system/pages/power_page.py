@@ -24,7 +24,6 @@ from utils import (
     SignalRegistry,
     bind_string_combo_row,
     bind_switch_row,
-    build_page_header,
     gsettings_has_key,
     open_gsettings,
     safe_icon,
@@ -88,25 +87,17 @@ class PowerPage(Gtk.ScrolledWindow):
         self._dev_rows: list[Gtk.Widget] = []
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(20)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
         clamp.set_child(root)
-
-        root.append(
-            build_page_header(
-                ["battery-good-symbolic", "system-shutdown-symbolic"],
-                t("nav_power"),
-                t("nav_power_desc"),
-            )
-        )
 
         # 1. Battery Health & Charging
         self._bat_grp = Adw.PreferencesGroup(title=t("pwr_bat_grp"))
@@ -219,8 +210,13 @@ class PowerPage(Gtk.ScrolledWindow):
                 cap = int(bat["capacity"])
                 self._charge_row.set_subtitle(f"{cap}% • {bat['status']}")
                 self._charge_bar.set_fraction(max(0.0, min(1.0, cap / 100.0)))
+                self._health_row.set_visible(bat["health_pct"] is not None)
                 self._health_row.set_subtitle(f"{bat['health_pct']}%" if bat["health_pct"] is not None else "-")
-                self._cycles_row.set_subtitle(str(bat["cycles"]) if bat["cycles"] is not None else "-")
+                if bat.get("cycles") and int(bat["cycles"]) > 0:
+                    self._cycles_row.set_visible(True)
+                    self._cycles_row.set_subtitle(str(bat["cycles"]))
+                else:
+                    self._cycles_row.set_visible(False)
                 if bat["supports_threshold"]:
                     self._limit_row.set_visible(True)
                     self._limit_row.set_active(int(bat.get("threshold_val") or 100) <= 85)

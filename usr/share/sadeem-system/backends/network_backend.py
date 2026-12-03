@@ -37,7 +37,7 @@ def _split_nmcli_escaped(line: str) -> list[str]:
 
 
 def parse_nmcli_wifi_list(raw_stdout: str) -> list[dict[str, Any]]:
-    """Parse `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list` output."""
+    """Parse `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY[,FREQ] device wifi list` output."""
     by_ssid: dict[str, dict[str, Any]] = {}
     for line in (raw_stdout or "").splitlines():
         if not line.strip():
@@ -54,6 +54,7 @@ def parse_nmcli_wifi_list(raw_stdout: str) -> list[dict[str, Any]]:
         except ValueError:
             signal = 0
         security = cols[3].strip()
+        freq = cols[4].strip() if len(cols) >= 5 else ""
         existing = by_ssid.get(ssid)
         if existing is None or (in_use and not existing["in_use"]) or (signal > existing["signal"] and not existing["in_use"]):
             by_ssid[ssid] = {
@@ -61,6 +62,7 @@ def parse_nmcli_wifi_list(raw_stdout: str) -> list[dict[str, Any]]:
                 "in_use": in_use,
                 "signal": signal,
                 "security": security,
+                "freq": freq,
             }
     return sorted(by_ssid.values(), key=lambda x: (0 if x["in_use"] else 1, -x["signal"], x["ssid"].lower()))
 
@@ -133,7 +135,7 @@ def set_airplane_mode(enabled: bool, *, runner: Optional[Callable[..., Any]] = N
 
 
 def list_wifi_networks(*, rescan: bool = False, runner: Optional[Callable[..., Any]] = None) -> list[dict[str, Any]]:
-    args = ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"]
+    args = ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,FREQ", "device", "wifi", "list"]
     if rescan:
         args.extend(["--rescan", "yes"])
     res = run_command(args, timeout=18 if rescan else 10, runner=runner, env_c=True)
@@ -190,6 +192,148 @@ def set_connection_autoconnect(uuid: str, enabled: bool, *, runner: Optional[Cal
         env_c=True,
     )
     return res.returncode == 0
+
+
+def set_connection_metered(uuid: str, metered: bool, *, runner: Optional[Callable[..., Any]] = None) -> bool:
+    res = run_command(
+        ["nmcli", "connection", "modify", uuid, "connection.metered", "yes" if metered else "no"],
+        timeout=10,
+        runner=runner,
+        env_c=True,
+    )
+    return res.returncode == 0
+
+
+def parse_nmcli_kv_lines(raw_stdout: str) -> dict[str, list[str]]:
+    """Parse `nmcli -t` key:value output into a dict mapping key -> list of values."""
+    parsed: dict[str, list[str]] = {}
+    for line in (raw_stdout or "").splitlines():
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        clean_k = k.strip()
+        clean_v = v.strip()
+        if clean_k and clean_v:
+            parsed.setdefault(clean_k, []).append(clean_v)
+    return parsed
+
+
+def get_saved_wifi_password(uuid_or_name: str, *, runner: Optional[Callable[..., Any]] = None) -> str:
+    """Retrieve stored Wi-Fi pre-shared key via NetworkManager secrets if available."""
+    if not uuid_or_name:
+        return ""
+    res = run_command(
+        ["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", uuid_or_name],
+        timeout=6,
+        runner=runner,
+        env_c=True,
+    )
+    if res.returncode != 0:
+        return ""
+    return (res.stdout or "").strip()
+
+
+def get_wifi_connection_details(
+    ssid: str,
+    *,
+    uuid: str = "",
+    signal: int = 0,
+    security: str = "",
+    freq: str = "",
+    runner: Optional[Callable[..., Any]] = None,
+) -> dict[str, Any]:
+    """Gather live IPv4/IPv6, gateway, DNS, MAC, frequency, autoconnect, metered & PSK details."""
+    resolved_uuid = uuid
+    device = ""
+    if not resolved_uuid:
+        saved = list_saved_wifi_connections(runner=runner)
+        for item in saved:
+            if item["name"] == ssid:
+                resolved_uuid = item["uuid"]
+                break
+
+    con_kv: dict[str, list[str]] = {}
+    if resolved_uuid:
+        cres = run_command(
+            [
+                "nmcli",
+                "-t",
+                "-f",
+                "connection.interface-name,connection.autoconnect,connection.metered,802-11-wireless.ssid,802-11-wireless-security.key-mgmt,GENERAL.DEVICES",
+                "connection",
+                "show",
+                resolved_uuid,
+            ],
+            timeout=6,
+            runner=runner,
+            env_c=True,
+        )
+        if cres.returncode == 0:
+            con_kv = parse_nmcli_kv_lines(cres.stdout or "")
+            if con_kv.get("GENERAL.DEVICES"):
+                device = con_kv["GENERAL.DEVICES"][0]
+            elif con_kv.get("connection.interface-name"):
+                device = con_kv["connection.interface-name"][0]
+
+    # Fallback find wifi interface via nmcli device
+    if not device:
+        dres = run_command(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"], timeout=6, runner=runner, env_c=True)
+        if dres.returncode == 0:
+            for ln in (dres.stdout or "").splitlines():
+                cols = _split_nmcli_escaped(ln)
+                if len(cols) >= 4 and cols[1].strip() == "wifi":
+                    if cols[3].strip() == ssid or not device:
+                        device = cols[0].strip()
+
+    dev_kv: dict[str, list[str]] = {}
+    if device:
+        dshow = run_command(["nmcli", "-t", "device", "show", device], timeout=6, runner=runner, env_c=True)
+        if dshow.returncode == 0:
+            dev_kv = parse_nmcli_kv_lines(dshow.stdout or "")
+
+    def _first(kv: dict[str, list[str]], prefix: str) -> str:
+        for k, vals in kv.items():
+            if k == prefix or k.startswith(f"{prefix}["):
+                return vals[0]
+        return ""
+
+    def _all(kv: dict[str, list[str]], prefix: str) -> list[str]:
+        out: list[str] = []
+        for k, vals in kv.items():
+            if k == prefix or k.startswith(f"{prefix}["):
+                out.extend(vals)
+        return out
+
+    active_con_name = _first(dev_kv, "GENERAL.CONNECTION")
+    is_live_match = active_con_name == ssid or not active_con_name
+    ipv4 = _first(dev_kv, "IP4.ADDRESS") if is_live_match else ""
+    ipv6 = _first(dev_kv, "IP6.ADDRESS") if is_live_match else ""
+    gateway = _first(dev_kv, "IP4.GATEWAY") if is_live_match else ""
+    dns_list = _all(dev_kv, "IP4.DNS") if is_live_match else []
+    mac = _first(dev_kv, "GENERAL.HWADDR")
+
+    key_mgmt = _first(con_kv, "802-11-wireless-security.key-mgmt")
+    sec_str = security or key_mgmt or "-"
+    autoconnect = (_first(con_kv, "connection.autoconnect").lower() != "no")
+    metered = (_first(con_kv, "connection.metered").lower() == "yes")
+    psk = get_saved_wifi_password(resolved_uuid or ssid, runner=runner) if ("wpa" in sec_str.lower() or "wep" in sec_str.lower() or key_mgmt) else ""
+
+    return {
+        "ssid": ssid,
+        "uuid": resolved_uuid,
+        "device": device or "-",
+        "signal": signal,
+        "security": sec_str,
+        "freq": freq or "-",
+        "ipv4": ipv4 or "-",
+        "ipv6": ipv6 or "-",
+        "gateway": gateway or "-",
+        "dns": ", ".join(dns_list) if dns_list else "-",
+        "mac": mac or "-",
+        "autoconnect": autoconnect,
+        "metered": metered,
+        "password": psk,
+    }
 
 
 def is_hotspot_active(*, runner: Optional[Callable[..., Any]] = None) -> bool:

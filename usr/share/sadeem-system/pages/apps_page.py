@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Apps, Startup (.config/autostart), Notifications, and Simplified Flatpak Permissions page."""
+"""Installed Applications explorer, Default Apps, Startup (.config/autostart), Notifications, and App Details modal."""
 
 from __future__ import annotations
 
@@ -14,8 +14,10 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from backends.apps_backend import (
     DEFAULT_APP_ROLES,
+    find_notification_settings_for_app,
     get_apps_for_role,
     get_flatpak_permissions,
+    list_installed_desktop_apps,
     list_installed_flatpaks,
     list_notification_apps,
     set_default_app_for_mimes,
@@ -32,14 +34,24 @@ from i18n import t
 from utils import (
     SignalRegistry,
     bind_switch_row,
-    build_page_header,
+    launch_detached,
     open_gsettings,
+    open_sadeem_store,
     safe_icon,
 )
 
 
+def _safe_action_row(title: str, subtitle: str = "") -> Adw.ActionRow:
+    r = Adw.ActionRow()
+    r.set_use_markup(False)
+    r.set_title(title)
+    if subtitle:
+        r.set_subtitle(subtitle)
+    return r
+
+
 class AppsPage(Gtk.ScrolledWindow):
-    """Unified Apps, Autostart, Notifications, and Flatpak Permissions settings page."""
+    """Unified Installed Apps, Defaults, Autostart, and Notifications page."""
 
     def __init__(
         self,
@@ -55,31 +67,53 @@ class AppsPage(Gtk.ScrolledWindow):
         self._parent_window = parent_window
         self._on_toast = on_toast
         self._autostart_rows: list[Gtk.Widget] = []
-        self._flatpaks: list[dict[str, str]] = []
-        self._fp_syncing = False
+        self._installed_rows: list[tuple[Adw.ActionRow, str]] = []
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(20)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
         clamp.set_child(root)
 
-        root.append(
-            build_page_header(
-                ["view-app-grid-symbolic", "applications-other-symbolic"],
-                t("apps_banner_title"),
-                t("apps_banner_desc"),
-            )
-        )
+        # 1. Installed Applications (Searchable list -> clean Per-App Details Dialog)
+        inst_grp = Adw.PreferencesGroup(title=t("apps_installed_grp"), description=t("apps_installed_desc"))
+        root.append(inst_grp)
 
-        # 1. Default Applications
+        self._inst_search = Gtk.SearchEntry()
+        self._inst_search.set_placeholder_text(t("apps_installed_search"))
+        self._inst_search.connect("notify::text", self._filter_installed_apps)
+        search_row = Adw.ActionRow()
+        search_row.set_activatable(False)
+        search_row.set_child(self._inst_search)
+        self._inst_search.set_margin_top(6)
+        self._inst_search.set_margin_bottom(6)
+        self._inst_search.set_margin_start(6)
+        self._inst_search.set_margin_end(6)
+        inst_grp.add(search_row)
+
+        self._inst_list = Gtk.ListBox()
+        self._inst_list.add_css_class("boxed-list")
+        self._inst_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        inst_scroll = Gtk.ScrolledWindow()
+        inst_scroll.set_min_content_height(260)
+        inst_scroll.set_max_content_height(340)
+        inst_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        inst_scroll.set_child(self._inst_list)
+
+        list_container = Adw.PreferencesRow()
+        list_container.set_activatable(False)
+        list_container.set_child(inst_scroll)
+        inst_grp.add(list_container)
+        self._load_installed_apps_async()
+
+        # 2. Default Applications
         def_grp = Adw.PreferencesGroup(title=t("apps_defaults_grp"), description=t("apps_defaults_desc"))
         root.append(def_grp)
         for title_k, primary_mime, all_mimes in DEFAULT_APP_ROLES:
@@ -107,7 +141,7 @@ class AppsPage(Gtk.ScrolledWindow):
                 row.set_sensitive(False)
             def_grp.add(row)
 
-        # 2. Startup Applications (~/.config/autostart)
+        # 3. Startup Applications (~/.config/autostart)
         self._auto_grp = Adw.PreferencesGroup(title=t("apps_autostart_grp"), description=t("apps_autostart_desc"))
         add_btn = Gtk.Button(label=t("apps_autostart_add"))
         add_btn.add_css_class("pill")
@@ -116,7 +150,7 @@ class AppsPage(Gtk.ScrolledWindow):
         root.append(self._auto_grp)
         self._reload_autostart_list()
 
-        # 3. Notifications
+        # 4. Notifications
         notif_grp = Adw.PreferencesGroup(title=t("apps_notif_grp"))
         root.append(notif_grp)
         notif_gs = open_gsettings("org.gnome.desktop.notifications")
@@ -135,35 +169,196 @@ class AppsPage(Gtk.ScrolledWindow):
         app_notif_exp = Adw.ExpanderRow(title=t("apps_notif_per_app"))
         notif_apps = list_notification_apps()
         for entry in notif_apps[:25]:
-            sw = Adw.SwitchRow(title=entry["name"])
+            sw = Adw.SwitchRow()
+            sw.set_use_markup(False)
+            sw.set_title(entry["name"])
             bind_switch_row(entry["settings"], "enable", sw, signals=signals)
             app_notif_exp.add_row(sw)
         if not notif_apps:
             app_notif_exp.set_sensitive(False)
         notif_grp.add(app_notif_exp)
 
-        # 4. Simplified Flatpak Permissions
-        self._fp_grp = Adw.PreferencesGroup(title=t("apps_flatpak_grp"), description=t("apps_flatpak_desc"))
-        root.append(self._fp_grp)
-
-        self._fp_combo = Adw.ComboRow(title=t("apps_flatpak_select"), model=Gtk.StringList.new([t("apps_flatpak_none")]))
-        self._fp_combo.set_sensitive(False)
-        self._fp_combo.connect("notify::selected", self._on_flatpak_app_selected)
-        self._fp_grp.add(self._fp_combo)
-
-        self._fp_net_row = Adw.SwitchRow(title=t("apps_flatpak_net"), subtitle=t("apps_flatpak_net_desc"))
-        self._fp_home_row = Adw.SwitchRow(title=t("apps_flatpak_home"), subtitle=t("apps_flatpak_home_desc"))
-        self._fp_gpu_row = Adw.SwitchRow(title=t("apps_flatpak_gpu"), subtitle=t("apps_flatpak_gpu_desc"))
-        for perm_key, sw in (("network", self._fp_net_row), ("home", self._fp_home_row), ("gpu", self._fp_gpu_row)):
-            sw.set_sensitive(False)
-            sw.connect("notify::active", self._on_flatpak_perm_toggled, perm_key)
-            self._fp_grp.add(sw)
-
-        self._load_flatpaks_async()
-
     def _notify(self, msg: str) -> None:
         if self._on_toast is not None:
             self._on_toast(msg)
+
+    def _load_installed_apps_async(self) -> None:
+        def _worker() -> None:
+            flatpaks = list_installed_flatpaks()
+            items = list_installed_desktop_apps(flatpaks)
+            GLib.idle_add(self._render_installed_apps, items)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _render_installed_apps(self, items: list[dict[str, Any]]) -> bool:
+        while True:
+            first = self._inst_list.get_first_child()
+            if first is None:
+                break
+            self._inst_list.remove(first)
+        self._installed_rows.clear()
+
+        for item in items:
+            src_txt = t("apps_type_flatpak") if item["is_flatpak"] else t("apps_type_system")
+            sub = f"{src_txt} • {item['description']}" if item["description"] else src_txt
+            row = _safe_action_row(item["name"], sub)
+            gicon = item.get("gicon")
+            img = Gtk.Image.new_from_gicon(gicon) if gicon is not None else Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+            img.set_pixel_size(32)
+            row.add_prefix(img)
+
+            chev = Gtk.Image.new_from_icon_name(safe_icon(["go-next-symbolic"]))
+            chev.add_css_class("dim-label")
+            row.add_suffix(chev)
+            row.set_activatable(True)
+            row.connect("activated", lambda _r, app_dict=item: self._open_app_details_dialog(app_dict))
+            self._inst_list.append(row)
+            self._installed_rows.append((row, f"{item['name']} {item['id']} {item['description']}".lower()))
+        self._filter_installed_apps(self._inst_search)
+        return False
+
+    def _filter_installed_apps(self, entry: Gtk.SearchEntry, *_args: Any) -> None:
+        q = (entry.get_text() or "").strip().lower()
+        for row, hay in self._installed_rows:
+            row.set_visible((not q) or (q in hay))
+
+    def _open_app_details_dialog(self, item: dict[str, Any]) -> None:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        box.set_margin_top(16)
+        box.set_margin_bottom(20)
+        box.set_margin_start(18)
+        box.set_margin_end(18)
+
+        # Clean header summary (icon + title)
+        top_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        top_box.set_valign(Gtk.Align.CENTER)
+        gicon = item.get("gicon")
+        img = Gtk.Image.new_from_gicon(gicon) if gicon is not None else Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+        img.set_pixel_size(48)
+        top_box.append(img)
+
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        tbox.set_valign(Gtk.Align.CENTER)
+        tbox.set_hexpand(True)
+        nlbl = Gtk.Label(label=item["name"], xalign=0, wrap=True)
+        nlbl.add_css_class("title-2")
+        dlbl = Gtk.Label(label=item["description"] or item["id"], xalign=0, wrap=True)
+        dlbl.add_css_class("dim-label")
+        tbox.append(nlbl)
+        tbox.append(dlbl)
+        top_box.append(tbox)
+        box.append(top_box)
+
+        meta_grp = Adw.PreferencesGroup()
+        r_id = _safe_action_row(t("apps_detail_id"), item["id"])
+        r_id.set_subtitle_selectable(True)
+        r_type = _safe_action_row(
+            t("apps_detail_type"),
+            t("apps_type_flatpak") if item["is_flatpak"] else t("apps_type_system"),
+        )
+        meta_grp.add(r_id)
+        meta_grp.add(r_type)
+        box.append(meta_grp)
+
+        # Per-app notifications + Flatpak permissions
+        ctrl_grp = Adw.PreferencesGroup(title=t("apps_detail_perms"))
+        box.append(ctrl_grp)
+
+        notif_gs = find_notification_settings_for_app(item["id"])
+        if notif_gs is not None:
+            nsw = Adw.SwitchRow(title=t("apps_detail_notif"))
+            bind_switch_row(notif_gs, "enable", nsw, signals=self._signals)
+            ctrl_grp.add(nsw)
+
+        if item["is_flatpak"] and item.get("flatpak_id"):
+            fid = item["flatpak_id"]
+            fp_sync = {"busy": True}
+            net_sw = Adw.SwitchRow(title=t("apps_flatpak_net"), subtitle=t("apps_flatpak_net_desc"))
+            home_sw = Adw.SwitchRow(title=t("apps_flatpak_home"), subtitle=t("apps_flatpak_home_desc"))
+            gpu_sw = Adw.SwitchRow(title=t("apps_flatpak_gpu"), subtitle=t("apps_flatpak_gpu_desc"))
+            for sw in (net_sw, home_sw, gpu_sw):
+                sw.set_sensitive(False)
+                ctrl_grp.add(sw)
+
+            def _toggle(sw: Adw.SwitchRow, _p: Any, perm_key: str) -> None:
+                if fp_sync["busy"]:
+                    return
+                want = bool(sw.get_active())
+
+                def _w() -> None:
+                    ok = set_flatpak_permission(fid, perm_key, want)
+                    GLib.idle_add(lambda: (self._notify(t("apps_flatpak_updated") if ok else t("apps_flatpak_err")), False)[1])
+
+                threading.Thread(target=_w, daemon=True).start()
+
+            net_sw.connect("notify::active", _toggle, "network")
+            home_sw.connect("notify::active", _toggle, "home")
+            gpu_sw.connect("notify::active", _toggle, "gpu")
+
+            def _load_perms() -> None:
+                perms = get_flatpak_permissions(fid)
+
+                def _apply() -> bool:
+                    fp_sync["busy"] = True
+                    try:
+                        net_sw.set_active(bool(perms.get("network")))
+                        home_sw.set_active(bool(perms.get("home")))
+                        gpu_sw.set_active(bool(perms.get("gpu")))
+                        for sw in (net_sw, home_sw, gpu_sw):
+                            sw.set_sensitive(True)
+                    finally:
+                        fp_sync["busy"] = False
+                    return False
+
+                GLib.idle_add(_apply)
+
+            threading.Thread(target=_load_perms, daemon=True).start()
+        elif notif_gs is None:
+            info_r = _safe_action_row(t("apps_detail_no_perms"))
+            info_r.set_sensitive(False)
+            ctrl_grp.add(info_r)
+
+        # Action bar: Open App + Manage in Sadeem Store
+        act_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        act_box.set_halign(Gtk.Align.CENTER)
+
+        btn_open = Gtk.Button(label=t("apps_detail_launch"))
+        btn_open.add_css_class("pill")
+        btn_open.add_css_class("suggested-action")
+
+        def _launch(_b: Gtk.Button) -> None:
+            try:
+                item["app_info"].launch([], None)
+                self._notify(t("apps_detail_launched"))
+            except Exception as exc:
+                self._notify(str(exc))
+
+        btn_open.connect("clicked", _launch)
+        act_box.append(btn_open)
+
+        btn_store = Gtk.Button(label=t("apps_detail_store"))
+        btn_store.add_css_class("pill")
+        btn_store.connect("clicked", lambda _b: open_sadeem_store("updates") or launch_detached(["sadeem-store"]))
+        act_box.append(btn_store)
+        box.append(act_box)
+
+        if hasattr(Adw, "Dialog"):
+            dlg = Adw.Dialog()
+            dlg.set_title(item["name"])
+            dlg.set_content_width(470)
+            dlg.set_content_height(520)
+            tb = Adw.ToolbarView()
+            tb.add_top_bar(Adw.HeaderBar())
+            sc = Gtk.ScrolledWindow()
+            sc.set_child(box)
+            tb.set_content(sc)
+            dlg.set_child(tb)
+            dlg.present(self._parent_window)
+        else:
+            legacy = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=item["name"])
+            legacy.set_extra_child(box)
+            legacy.add_response("close", t("btn_ok"))
+            legacy.present()
 
     def _reload_autostart_list(self) -> None:
         for w in self._autostart_rows:
@@ -172,7 +367,7 @@ class AppsPage(Gtk.ScrolledWindow):
 
         entries = list_autostart_entries()
         if not entries:
-            empty = Adw.ActionRow(title=t("apps_autostart_empty"))
+            empty = _safe_action_row(t("apps_autostart_empty"))
             empty.set_sensitive(False)
             self._auto_grp.add(empty)
             self._autostart_rows.append(empty)
@@ -181,7 +376,10 @@ class AppsPage(Gtk.ScrolledWindow):
         for entry in entries:
             src_lbl = t("apps_autostart_user") if entry["source"] == "user" else t("apps_autostart_sys")
             sub = f"{src_lbl} • {entry['exec']}"
-            sw = Adw.SwitchRow(title=entry["name"], subtitle=sub)
+            sw = Adw.SwitchRow()
+            sw.set_use_markup(False)
+            sw.set_title(entry["name"])
+            sw.set_subtitle(sub)
             sw.set_active(bool(entry["enabled"]))
 
             guard = {"busy": False}
@@ -251,12 +449,9 @@ class AppsPage(Gtk.ScrolledWindow):
         for app_info in apps:
             name = app_info.get_display_name() or app_info.get_name() or "?"
             desc = app_info.get_description() or (app_info.get_id() or "")
-            row = Adw.ActionRow(title=name, subtitle=desc)
+            row = _safe_action_row(name, desc)
             gicon = app_info.get_icon()
-            if gicon is not None:
-                img = Gtk.Image.new_from_gicon(gicon)
-            else:
-                img = Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+            img = Gtk.Image.new_from_gicon(gicon) if gicon is not None else Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
             img.set_pixel_size(28)
             row.add_prefix(img)
 
@@ -285,7 +480,6 @@ class AppsPage(Gtk.ScrolledWindow):
 
         search_e.connect("notify::text", _filter)
 
-        # Collapsed advanced section only for custom commands
         adv_grp = Adw.PreferencesGroup()
         adv_exp = Adw.ExpanderRow(title=t("apps_autostart_custom_exp"))
         adv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -328,91 +522,24 @@ class AppsPage(Gtk.ScrolledWindow):
 
     def _open_legacy_add_autostart_dialog(self) -> None:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.set_margin_top(6)
         name_e = Gtk.Entry(placeholder_text=t("apps_autostart_dlg_name"))
         cmd_e = Gtk.Entry(placeholder_text=t("apps_autostart_dlg_cmd"))
         box.append(name_e)
         box.append(cmd_e)
-        dlg = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=t("apps_autostart_picker_title"))
+
+        def _handle(resp: str) -> None:
+            if resp != "add":
+                return
+            nm = name_e.get_text().strip()
+            cm = cmd_e.get_text().strip()
+            if nm and cm:
+                add_autostart_app(nm, cm)
+                self._reload_autostart_list()
+                self._notify(t("apps_autostart_added"))
+
+        dlg = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=t("apps_autostart_dlg_title"))
         dlg.set_extra_child(box)
         dlg.add_response("cancel", t("btn_cancel"))
         dlg.add_response("add", t("btn_add"))
-        dlg.connect("response", lambda _d, r: (add_autostart_app(name_e.get_text().strip(), cmd_e.get_text().strip()), self._reload_autostart_list()) if r == "add" else None)
+        dlg.connect("response", lambda _d, r: _handle(r))
         dlg.present()
-
-    def _load_flatpaks_async(self) -> None:
-        def _worker() -> None:
-            apps = list_installed_flatpaks()
-            GLib.idle_add(self._apply_flatpaks_list, apps)
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _apply_flatpaks_list(self, apps: list[dict[str, str]]) -> bool:
-        self._flatpaks = apps
-        if not apps:
-            self._fp_combo.set_model(Gtk.StringList.new([t("apps_flatpak_none")]))
-            self._fp_combo.set_sensitive(False)
-            return False
-        labels = [f"{a['name']} ({a['id']})" for a in apps]
-        self._fp_combo.set_model(Gtk.StringList.new(labels))
-        self._fp_combo.set_sensitive(True)
-        self._fp_combo.set_selected(0)
-        self._refresh_selected_flatpak_perms()
-        return False
-
-    def _selected_flatpak_id(self) -> Optional[str]:
-        idx = int(self._fp_combo.get_selected())
-        if 0 <= idx < len(self._flatpaks):
-            return self._flatpaks[idx]["id"]
-        return None
-
-    def _on_flatpak_app_selected(self, *_args: Any) -> None:
-        self._refresh_selected_flatpak_perms()
-
-    def _refresh_selected_flatpak_perms(self) -> None:
-        aid = self._selected_flatpak_id()
-        if not aid:
-            return
-        for sw in (self._fp_net_row, self._fp_home_row, self._fp_gpu_row):
-            sw.set_sensitive(False)
-
-        def _worker() -> None:
-            perms = get_flatpak_permissions(aid)
-            GLib.idle_add(self._apply_flatpak_perms_ui, aid, perms)
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _apply_flatpak_perms_ui(self, aid: str, perms: dict[str, bool]) -> bool:
-        if self._selected_flatpak_id() != aid:
-            return False
-        self._fp_syncing = True
-        try:
-            self._fp_net_row.set_active(bool(perms.get("network")))
-            self._fp_home_row.set_active(bool(perms.get("home")))
-            self._fp_gpu_row.set_active(bool(perms.get("gpu")))
-            for sw in (self._fp_net_row, self._fp_home_row, self._fp_gpu_row):
-                sw.set_sensitive(True)
-        finally:
-            self._fp_syncing = False
-        return False
-
-    def _on_flatpak_perm_toggled(self, sw: Adw.SwitchRow, _pspec: Any, perm_key: str) -> None:
-        if self._fp_syncing:
-            return
-        aid = self._selected_flatpak_id()
-        if not aid:
-            return
-        desired = bool(sw.get_active())
-
-        def _worker() -> None:
-            ok = set_flatpak_permission(aid, perm_key, desired)
-
-            def _done() -> bool:
-                self._notify(t("apps_flatpak_updated") if ok else t("apps_flatpak_err"))
-                if not ok:
-                    self._refresh_selected_flatpak_perms()
-                return False
-
-            GLib.idle_add(_done)
-
-        threading.Thread(target=_worker, daemon=True).start()

@@ -10,6 +10,13 @@ from typing import Any, Callable, Optional
 
 from gi.repository import Gio
 
+try:
+    import gi
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix
+except Exception:
+    GioUnix = None  # type: ignore[assignment]
+
 from utils import open_gsettings, run_command
 
 APP_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -68,7 +75,10 @@ def list_notification_apps() -> list[dict[str, Any]]:
         app_id = child_gs.get_string("application-id") or f"{child}.desktop"
         app_info = None
         try:
-            app_info = Gio.DesktopAppInfo.new(app_id)
+            if GioUnix is not None and hasattr(GioUnix, "DesktopAppInfo"):
+                app_info = GioUnix.DesktopAppInfo.new(app_id)
+            else:
+                app_info = Gio.DesktopAppInfo.new(app_id)
         except Exception:
             app_info = None
         name = app_info.get_display_name() if app_info else app_id.removesuffix(".desktop")
@@ -187,3 +197,60 @@ def set_flatpak_permission(
         runner=runner,
     )
     return res.returncode == 0
+
+
+def list_installed_desktop_apps(flatpaks: Optional[list[dict[str, str]]] = None) -> list[dict[str, Any]]:
+    """Return deduplicated sorted visible desktop applications (`Gio.AppInfo.get_all()`)."""
+    fp_ids = {f["id"] for f in (flatpaks if flatpaks is not None else []) if f.get("id")}
+    apps: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for app_info in Gio.AppInfo.get_all() or []:
+        try:
+            if not app_info.should_show():
+                continue
+        except Exception:
+            continue
+        aid = (app_info.get_id() or "").strip()
+        if aid and aid in seen_ids:
+            continue
+        if aid:
+            seen_ids.add(aid)
+
+        name = app_info.get_display_name() or app_info.get_name() or aid.removesuffix(".desktop") or "?"
+        desc = (app_info.get_description() or "").strip()
+        cmd = (app_info.get_commandline() or "").strip()
+        stem = aid.removesuffix(".desktop")
+        is_flatpak = (
+            stem in fp_ids
+            or "flatpak run" in cmd
+            or "/app/" in cmd
+        )
+        flatpak_id = stem if (is_flatpak and "." in stem) else ""
+        apps.append({
+            "id": aid or name,
+            "name": name,
+            "description": desc,
+            "gicon": app_info.get_icon(),
+            "app_info": app_info,
+            "is_flatpak": is_flatpak,
+            "flatpak_id": flatpak_id,
+        })
+    return sorted(apps, key=lambda x: str(x["name"]).lower())
+
+
+def find_notification_settings_for_app(app_id: str) -> Optional[Gio.Settings]:
+    """Return per-app notification GSettings node matching desktop ID if registered."""
+    notif = open_gsettings("org.gnome.desktop.notifications")
+    if notif is None:
+        return None
+    norm = (app_id or "").strip().lower()
+    stem = norm.removesuffix(".desktop")
+    for child in notif.get_strv("application-children") or []:
+        path = f"/org/gnome/desktop/notifications/application/{child}/"
+        child_gs = open_gsettings("org.gnome.desktop.notifications.application", path=path)
+        if child_gs is None:
+            continue
+        cand_id = (child_gs.get_string("application-id") or f"{child}.desktop").strip().lower()
+        if cand_id == norm or cand_id.removesuffix(".desktop") == stem or child.lower() == stem:
+            return child_gs
+    return None

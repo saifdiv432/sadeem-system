@@ -63,25 +63,17 @@ class SystemPage(Gtk.ScrolledWindow):
         self._shadowed_uuids: list[str] = []
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(20)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
         clamp.set_child(root)
-
-        root.append(
-            build_page_header(
-                ["emblem-system-symbolic", "system-run-symbolic"],
-                t("sys_banner_title"),
-                t("sys_banner_desc"),
-            )
-        )
 
         # 1. Language & Region
         loc_grp = Adw.PreferencesGroup(title=t("sys_locale_grp"))
@@ -406,31 +398,19 @@ class AboutPage(Gtk.ScrolledWindow):
         self._specs: dict[str, str] = {}
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(760)
+        clamp.set_maximum_size(720)
         clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(24)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
         clamp.set_child(root)
 
-        # Clean Sadeem emblem header (no GNOME donate banner!)
-        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        hero.set_halign(Gtk.Align.CENTER)
-        hero.append(create_badge(["sadeem-system", "sadeem-logo", "computer-symbolic"], size=88, icon_size=48))
-        title_lbl = Gtk.Label(label=t("about_banner_title"))
-        title_lbl.add_css_class("title-1")
-        sub_lbl = Gtk.Label(label=t("about_banner_desc"))
-        sub_lbl.add_css_class("dim-label")
-        hero.append(title_lbl)
-        hero.append(sub_lbl)
-        root.append(hero)
-
-        # 1. Editable Device Identity
+        # 1. Editable Device Identity (zero circular hero banner)
         id_grp = Adw.PreferencesGroup(title=t("about_device_grp"))
         root.append(id_grp)
         self._host_row = Adw.ActionRow(title=t("about_hostname_title"), subtitle="...")

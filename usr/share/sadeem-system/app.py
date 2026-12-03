@@ -72,24 +72,40 @@ def _build_base_css() -> str:
         color: #c24162;
     }
     .color-circle {
-        min-width: 42px;
-        min-height: 42px;
+        min-width: 30px;
+        min-height: 30px;
         border-radius: 9999px;
         padding: 0;
-        margin: 4px 6px;
-        border: 2px solid rgba(255, 255, 255, 0.25);
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-        transition: transform 120ms ease;
+        margin: 2px 3px;
+        border: 1.5px solid alpha(currentColor, 0.18);
+        transition: transform 120ms ease, box-shadow 120ms ease;
     }
     .color-circle:hover {
-        transform: scale(1.08);
+        transform: scale(1.09);
     }
     .color-circle.selected {
-        border: 3px solid #ffffff;
-        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.35);
+        border: 2px solid @window_bg_color;
+        box-shadow: 0 0 0 2px alpha(currentColor, 0.75);
     }
     .check-icon {
         color: #ffffff;
+        -gtk-icon-size: 14px;
+    }
+    .sadeem-segmented-bar {
+        background-color: alpha(currentColor, 0.06);
+        border: 1px solid alpha(currentColor, 0.14);
+        border-radius: 9999px;
+        padding: 3px;
+    }
+    .sadeem-segmented-bar toggle {
+        border-radius: 9999px;
+        padding: 6px 14px;
+        font-weight: 600;
+    }
+    .sadeem-segmented-bar toggle:checked {
+        background-color: alpha(@accent_bg_color, 0.22);
+        color: @window_fg_color;
+        box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.55);
     }
     .sadeem-wall-thumb {
         border-radius: 10px;
@@ -209,7 +225,7 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
                 "title_key": "nav_devices",
                 "desc_key": "nav_devices_desc",
                 "icons": ["input-keyboard-symbolic", "input-mouse-symbolic"],
-                "keywords": "keyboard mouse touchpad printers devices shortcuts compose test لوحة مفاتيح فأرة لوحة لمس طابعات أجهزة",
+                "keywords": "keyboard mouse touchpad printers devices shortcuts compose test accessibility high contrast reduced motion screen reader large text magnifier لوحة مفاتيح فأرة لوحة لمس طابعات أجهزة إمكانية الوصول تباين عالٍ تقليل الحركة قارئ الشاشة تكبير النص",
             },
         ],
     ),
@@ -220,15 +236,15 @@ SIDEBAR_SECTIONS: list[tuple[str, list[dict[str, Any]]]] = [
                 "id": "apps",
                 "title_key": "nav_apps",
                 "desc_key": "nav_apps_desc",
-                "icons": ["view-list-symbolic", "system-software-install-symbolic"],
-                "keywords": "apps default browser autostart startup notifications dnd flatpak permissions تطبيقات افتراضية بدء تشغيل تنبيهات إشعارات عدم الإزعاج صلاحيات",
+                "icons": ["application-x-executable-symbolic", "applications-other-symbolic"],
+                "keywords": "apps installed default browser autostart startup notifications dnd flatpak permissions تطبيقات مثبّتة افتراضية بدء تشغيل تنبيهات إشعارات عدم الإزعاج صلاحيات",
             },
             {
                 "id": "privacy",
                 "title_key": "nav_privacy",
                 "desc_key": "nav_privacy_desc",
                 "icons": ["security-high-symbolic", "preferences-system-privacy-symbolic"],
-                "keywords": "privacy security screen lock idle delay location camera mic history trash secure boot خصوصية أمان قفل شاشة موقع كاميرا ميكروفون تاريخ مهملات إقلاع آمن",
+                "keywords": "privacy security screen lock idle delay location camera mic history trash secure boot search wellbeing screen time break reminders خصوصية أمان قفل شاشة موقع كاميرا ميكروفون تاريخ مهملات إقلاع آمن بحث رفاهية وقت الشاشة تنبيهات الراحة",
             },
             {
                 "id": "system",

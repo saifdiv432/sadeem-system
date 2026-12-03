@@ -35,6 +35,7 @@ if SHARE_DIR not in sys.path:
     sys.path.insert(0, SHARE_DIR)
 
 from backends.apps_backend import (  # noqa: E402
+    list_installed_desktop_apps,
     parse_flatpak_effective_permissions,
     set_flatpak_permission,
     validate_flatpak_app_id,
@@ -63,11 +64,14 @@ from backends.input_backend import parse_lpstat_printers  # noqa: E402
 from backends.network_backend import (  # noqa: E402
     DNS_PRESETS,
     apply_dns_preset,
+    get_wifi_connection_details,
     parse_nmcli_ethernet_devices,
     parse_nmcli_saved_connections,
     parse_nmcli_wifi_list,
+    set_connection_metered,
 )
 from backends.power_backend import parse_upower_devices, read_battery_health  # noqa: E402
+from backends.qr_code import encode_qr_matrix, format_wifi_qr_payload  # noqa: E402
 from backends.sound_backend import (  # noqa: E402
     parse_pactl_devices,
     parse_pactl_sink_inputs,
@@ -75,6 +79,7 @@ from backends.sound_backend import (  # noqa: E402
 )
 from backends.system_backend import (  # noqa: E402
     clear_recent_files,
+    collect_hardware_specs,
     empty_user_trash,
     find_shadowed_extensions,
     parse_ostree_deployments,
@@ -82,6 +87,7 @@ from backends.system_backend import (  # noqa: E402
     remove_shadowed_extensions,
     validate_hostname,
 )
+from illustrations import _RENDERERS, render_illustration_svg  # noqa: E402
 from backends.theme_backend import (  # noqa: E402
     GNOME_ACCENT_MAP,
     PRESET_HEXES,
@@ -111,6 +117,7 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             "usr/share/sadeem-system/__init__.py",
             "usr/share/sadeem-system/app.py",
             "usr/share/sadeem-system/i18n.py",
+            "usr/share/sadeem-system/locale_packs.py",
             "usr/share/sadeem-system/illustrations.py",
             "usr/share/sadeem-system/utils.py",
             "usr/share/sadeem-system/backends/__init__.py",
@@ -118,6 +125,7 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             "usr/share/sadeem-system/backends/autostart_backend.py",
             "usr/share/sadeem-system/backends/apps_backend.py",
             "usr/share/sadeem-system/backends/network_backend.py",
+            "usr/share/sadeem-system/backends/qr_code.py",
             "usr/share/sadeem-system/backends/bluetooth_backend.py",
             "usr/share/sadeem-system/backends/display_backend.py",
             "usr/share/sadeem-system/backends/sound_backend.py",
@@ -217,19 +225,24 @@ class TestCLII18nAndBackends(unittest.TestCase):
         self.assertEqual(parse_cli_details(["sadeem-system", "--tab=drivers"]), ("appearance", "drivers", False))
 
     def test_bilingual_i18n_parity_and_pure_arabic(self):
+        ten_langs = ("en", "ar", "fr", "es", "de", "tr", "ru", "pt", "it", "zh")
         en_keys = set(TRANSLATIONS["en"].keys())
-        ar_keys = set(TRANSLATIONS["ar"].keys())
-        self.assertEqual(en_keys, ar_keys)
-        for lang in ("en", "ar"):
+        self.assertTrue(set(ten_langs).issubset(set(TRANSLATIONS.keys())))
+        for lang in ten_langs:
+            self.assertEqual(set(TRANSLATIONS[lang].keys()), en_keys, f"Key parity mismatch for {lang}")
             for k, v in TRANSLATIONS[lang].items():
                 if isinstance(v, list):
-                    self.assertTrue(len(v) >= 5)
+                    self.assertTrue(len(v) >= 5, f"Short list in {lang}.{k}")
                 else:
                     self.assertTrue(isinstance(v, str) and bool(v.strip()), f"Empty {lang}.{k}")
         set_lang("ar")
         self.assertEqual(t("app_title"), "إعدادات سديم")
         for mixed in ("Scale", "Multitasking", "Appearance"):
             self.assertNotIn(mixed, str(TRANSLATIONS["ar"].values()))
+        set_lang("fr")
+        self.assertEqual(t("app_title"), "Paramètres Sadeem")
+        set_lang("zh")
+        self.assertEqual(t("app_title"), "Sadeem 设置")
         set_lang("en")
         self.assertEqual(t("app_title"), "Sadeem Settings")
 
@@ -482,6 +495,71 @@ class TestCLII18nAndBackends(unittest.TestCase):
         printers = parse_lpstat_printers("printer HP_LaserJet is idle. enabled since...\n", "system default destination: HP_LaserJet\n")
         self.assertEqual(printers, [{"name": "HP_LaserJet", "is_default": True, "status": "is idle. enabled since"}])
 
+    def test_phase3_wifi_qr_network_details_disk_apps_and_svg(self):
+        # Wi-Fi QR Code payload & matrix geometry
+        self.assertEqual(
+            format_wifi_qr_payload("Home:WiFi", "Pass;123", "WPA2"),
+            "WIFI:T:WPA;S:Home\\:WiFi;P:Pass\\;123;;",
+        )
+        self.assertEqual(format_wifi_qr_payload("CafeGuest", "", ""), "WIFI:T:nopass;S:CafeGuest;;")
+        mat = encode_qr_matrix("WIFI:T:WPA;S:SadeemNet;P:Secret123;;")
+        n = len(mat)
+        self.assertGreaterEqual(n, 21)
+        self.assertEqual((n - 17) % 4, 0)
+        self.assertEqual(len(mat[0]), n)
+        # Check 3 finder pattern centers & dark module
+        self.assertTrue(mat[3][3])
+        self.assertTrue(mat[3][n - 4])
+        self.assertTrue(mat[n - 4][3])
+        self.assertTrue(mat[n - 8][8])
+
+        # Network connection details & metered toggle
+        def _det_runner(cmd, **_kw):
+            if "connection" in cmd and "modify" in cmd:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if "-g" in cmd and "802-11-wireless-security.psk" in cmd:
+                return SimpleNamespace(returncode=0, stdout="MyWifiPass\n", stderr="")
+            if "connection" in cmd and "show" in cmd and "-f" in cmd:
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="connection.interface-name:wlp4s0\nconnection.autoconnect:yes\nconnection.metered:yes\n802-11-wireless-security.key-mgmt:wpa-psk\n",
+                    stderr="",
+                )
+            if "device" in cmd and "show" in cmd:
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="GENERAL.CONNECTION:HomeWiFi\nGENERAL.HWADDR:D2:61:53:67:2C:DE\nIP4.ADDRESS[1]:192.168.1.50/24\nIP4.GATEWAY:192.168.1.1\nIP4.DNS[1]:1.1.1.1\nIP6.ADDRESS[1]:fe80::1/64\n",
+                    stderr="",
+                )
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        det = get_wifi_connection_details("HomeWiFi", uuid="uuid-1", signal=88, freq="5220 MHz", runner=_det_runner)
+        self.assertEqual(det["ipv4"], "192.168.1.50/24")
+        self.assertEqual(det["mac"], "D2:61:53:67:2C:DE")
+        self.assertEqual(det["dns"], "1.1.1.1")
+        self.assertEqual(det["password"], "MyWifiPass")
+        self.assertTrue(det["metered"])
+        self.assertTrue(set_connection_metered("uuid-1", True, runner=_det_runner))
+
+        # Disk size must not read 0 GB on ostree `/var`
+        specs = collect_hardware_specs()
+        self.assertNotIn("0 GB (", specs["disk"])
+
+        # Installed apps list returns structured desktop entries
+        inst = list_installed_desktop_apps()
+        self.assertIsInstance(inst, list)
+        if inst:
+            self.assertIn("id", inst[0])
+            self.assertIn("name", inst[0])
+
+        # All 13 SVG vector illustrations render cleanly with phase animation
+        self.assertEqual(len(_RENDERERS), 13)
+        for key in _RENDERERS:
+            svg_idle = render_illustration_svg(key, phase=0.0, dark=True, accent="#7a1c33")
+            svg_hover = render_illustration_svg(key, phase=0.5, dark=False, accent="#135d66")
+            self.assertIn("<svg", svg_idle)
+            self.assertIn("</svg>", svg_hover)
+
 
 class TestGtk4SettingsWindowAndPages(unittest.TestCase):
     def test_kde_fallback_when_schemas_absent(self):
@@ -530,9 +608,16 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
             try:
                 self.assertEqual(len(win._nav_rows), 14)
                 self.assertFalse(hasattr(win, "_desktop_page"))
+                self.assertFalse(hasattr(win._appearance_page, "custom_row"))
                 for pid in ALL_SIDEBAR_TABS:
                     win.set_active_tab(pid)
                     self.assertEqual(win._content_stack.get_visible_child_name(), pid)
+
+                # Switch internal Adw.ToggleGroup tabs on Devices (incl. Accessibility) and Privacy (incl. Wellbeing)
+                win._devices_page._stack.set_visible_child_name("a11y")
+                self.assertEqual(win._devices_page._stack.get_visible_child_name(), "a11y")
+                win._privacy_page._stack.set_visible_child_name("wellbeing")
+                self.assertEqual(win._privacy_page._stack.get_visible_child_name(), "wellbeing")
 
                 # Sidebar instant search test
                 win._search_entry.set_text("rollback")

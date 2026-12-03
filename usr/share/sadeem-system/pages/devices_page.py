@@ -32,7 +32,6 @@ from utils import (
     SignalRegistry,
     bind_string_combo_row,
     bind_switch_row,
-    build_page_header,
     gsettings_has_key,
     launch_detached,
     open_gsettings,
@@ -43,7 +42,7 @@ COMPOSE_OPTIONS = ("none", "ralt", "lwin", "rctrl", "caps")
 
 
 class DevicesPage(Gtk.Box):
-    """Unified Devices & Peripherals hub (Mouse & Touchpad, Keyboard & Shortcuts, Printers)."""
+    """Unified Devices, Input, Printers, and Accessibility hub."""
 
     def __init__(
         self,
@@ -64,19 +63,22 @@ class DevicesPage(Gtk.Box):
         self._stack = Adw.ViewStack()
         self._stack.set_vexpand(True)
 
-        p_mouse = self._stack.add_titled(self._build_mouse_touchpad_tab(), "mouse", t("dev_tab_mouse"))
-        p_mouse.set_icon_name(safe_icon(["input-mouse-symbolic"]))
-        p_kbd = self._stack.add_titled(self._build_keyboard_tab(), "keyboard", t("dev_tab_keyboard"))
-        p_kbd.set_icon_name(safe_icon(["input-keyboard-symbolic"]))
-        p_prt = self._stack.add_titled(self._build_printers_tab(), "printers", t("dev_tab_printers"))
-        p_prt.set_icon_name(safe_icon(["printer-symbolic"]))
+        self._stack.add_named(self._build_mouse_touchpad_tab(), "mouse")
+        self._stack.add_named(self._build_keyboard_tab(), "keyboard")
+        self._stack.add_named(self._build_printers_tab(), "printers")
+        self._stack.add_named(self._build_a11y_tab(), "a11y")
 
-        switcher = Adw.ViewSwitcher()
-        switcher.set_stack(self._stack)
-        switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
+        switcher = Adw.ToggleGroup()
+        switcher.add_css_class("sadeem-segmented-bar")
         switcher.set_halign(Gtk.Align.CENTER)
-        switcher.set_margin_top(10)
+        switcher.set_margin_top(12)
         switcher.set_margin_bottom(4)
+        switcher.add(Adw.Toggle(name="mouse", label=t("dev_tab_mouse"), icon_name=safe_icon(["input-mouse-symbolic"])))
+        switcher.add(Adw.Toggle(name="keyboard", label=t("dev_tab_keyboard"), icon_name=safe_icon(["input-keyboard-symbolic"])))
+        switcher.add(Adw.Toggle(name="printers", label=t("dev_tab_printers"), icon_name=safe_icon(["printer-symbolic"])))
+        switcher.add(Adw.Toggle(name="a11y", label=t("dev_tab_a11y"), icon_name=safe_icon(["preferences-desktop-accessibility-symbolic", "accessibility-symbolic"])))
+        switcher.set_active_name("mouse")
+        switcher.connect("notify::active-name", lambda g, _p: g.get_active_name() and self._stack.set_visible_child_name(g.get_active_name()))
         self.append(switcher)
         self.append(self._stack)
 
@@ -89,8 +91,8 @@ class DevicesPage(Gtk.Box):
         sc.set_vexpand(True)
         sc.set_overlay_scrolling(False)
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         clamp.set_child(inner)
         sc.set_child(clamp)
         return sc
@@ -99,29 +101,20 @@ class DevicesPage(Gtk.Box):
     # Tab 1: Mouse & Touchpad
     # ------------------------------------------------------------------
     def _build_mouse_touchpad_tab(self) -> Gtk.ScrolledWindow:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(16)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
-
-        root.append(
-            build_page_header(
-                ["input-mouse-symbolic", "input-touchpad-symbolic"],
-                t("dev_tab_mouse"),
-                t("nav_devices_desc"),
-            )
-        )
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
 
         mouse_gs = open_gsettings("org.gnome.desktop.peripherals.mouse")
         tp_gs = open_gsettings("org.gnome.desktop.peripherals.touchpad")
 
-        # Mouse Group + "Test Your Settings" button
+        # Mouse Group + "Test Your Settings" button (calm pill, no color spam)
         m_grp = Adw.PreferencesGroup(title=t("dev_mouse_grp"))
         test_btn = Gtk.Button(label=t("dev_test_btn"))
         test_btn.add_css_class("pill")
-        test_btn.add_css_class("suggested-action")
         test_btn.connect("clicked", lambda _b: self._open_test_settings_dialog())
         m_grp.set_header_suffix(test_btn)
         root.append(m_grp)
@@ -383,20 +376,12 @@ class DevicesPage(Gtk.Box):
     # Tab 2: Keyboard & Shortcuts
     # ------------------------------------------------------------------
     def _build_keyboard_tab(self) -> Gtk.ScrolledWindow:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(16)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
-
-        root.append(
-            build_page_header(
-                ["input-keyboard-symbolic", "preferences-desktop-keyboard-shortcuts-symbolic"],
-                t("dev_tab_keyboard"),
-                t("dev_kbd_grp"),
-            )
-        )
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
 
         # 1. Input Sources
         self._src_grp = Adw.PreferencesGroup(title=t("dev_input_src_grp"))
@@ -547,20 +532,12 @@ class DevicesPage(Gtk.Box):
     # Tab 3: Printers (CUPS)
     # ------------------------------------------------------------------
     def _build_printers_tab(self) -> Gtk.ScrolledWindow:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(16)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
-
-        root.append(
-            build_page_header(
-                ["printer-symbolic"],
-                t("dev_tab_printers"),
-                t("dev_printers_grp"),
-            )
-        )
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
 
         self._prt_grp = Adw.PreferencesGroup(title=t("dev_printers_grp"))
         add_p_btn = Gtk.Button(label=t("dev_printer_add"))
@@ -611,6 +588,167 @@ class DevicesPage(Gtk.Box):
             self._prt_grp.add(r)
             self._printer_rows.append(r)
         return False
+
+    # ------------------------------------------------------------------
+    # Tab 4: Accessibility
+    # ------------------------------------------------------------------
+    def _build_a11y_tab(self) -> Gtk.ScrolledWindow:
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        root.set_valign(Gtk.Align.START)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
+
+        iface_gs = open_gsettings("org.gnome.desktop.interface")
+        a11y_gs = open_gsettings("org.gnome.desktop.a11y")
+        a11y_iface_gs = open_gsettings("org.gnome.desktop.a11y.interface")
+        a11y_apps_gs = open_gsettings("org.gnome.desktop.a11y.applications")
+        a11y_kbd_gs = open_gsettings("org.gnome.desktop.a11y.keyboard")
+
+        vis_grp = Adw.PreferencesGroup(title=t("a11y_vision_grp"))
+        root.append(vis_grp)
+
+        hc_row = Adw.SwitchRow(title=t("a11y_high_contrast"), subtitle=t("a11y_high_contrast_desc"))
+        if a11y_iface_gs is not None and gsettings_has_key(a11y_iface_gs, "high-contrast"):
+            bind_switch_row(a11y_iface_gs, "high-contrast", hc_row, signals=self._signals)
+        else:
+            hc_row.set_sensitive(False)
+        vis_grp.add(hc_row)
+
+        lt_row = Adw.SwitchRow(title=t("a11y_large_text"), subtitle=t("a11y_large_text_desc"))
+        if iface_gs is not None and gsettings_has_key(iface_gs, "text-scaling-factor"):
+            guard_lt = {"busy": False}
+
+            def _sync_lt(*_a: Any) -> None:
+                if guard_lt["busy"]:
+                    return
+                guard_lt["busy"] = True
+                try:
+                    lt_row.set_active(float(iface_gs.get_double("text-scaling-factor")) >= 1.2)
+                finally:
+                    guard_lt["busy"] = False
+
+            def _apply_lt(sw: Adw.SwitchRow, *_a: Any) -> None:
+                if guard_lt["busy"]:
+                    return
+                guard_lt["busy"] = True
+                try:
+                    iface_gs.set_double("text-scaling-factor", 1.25 if sw.get_active() else 1.0)
+                finally:
+                    guard_lt["busy"] = False
+
+            _sync_lt()
+            lt_row.connect("notify::active", _apply_lt)
+            self._signals.connect(iface_gs, "changed::text-scaling-factor", _sync_lt)
+        else:
+            lt_row.set_sensitive(False)
+        vis_grp.add(lt_row)
+
+        rm_row = Adw.SwitchRow(title=t("a11y_reduced_motion"), subtitle=t("a11y_reduced_motion_desc"))
+        if a11y_iface_gs is not None and gsettings_has_key(a11y_iface_gs, "reduced-motion"):
+            guard_rm = {"busy": False}
+
+            def _sync_rm(*_a: Any) -> None:
+                if guard_rm["busy"]:
+                    return
+                guard_rm["busy"] = True
+                try:
+                    rm_row.set_active(a11y_iface_gs.get_string("reduced-motion") == "reduce")
+                finally:
+                    guard_rm["busy"] = False
+
+            def _apply_rm(sw: Adw.SwitchRow, *_a: Any) -> None:
+                if guard_rm["busy"]:
+                    return
+                guard_rm["busy"] = True
+                try:
+                    a11y_iface_gs.set_string("reduced-motion", "reduce" if sw.get_active() else "no-preference")
+                    if iface_gs is not None and gsettings_has_key(iface_gs, "enable-animations"):
+                        iface_gs.set_boolean("enable-animations", not bool(sw.get_active()))
+                finally:
+                    guard_rm["busy"] = False
+
+            _sync_rm()
+            rm_row.connect("notify::active", _apply_rm)
+            self._signals.connect(a11y_iface_gs, "changed::reduced-motion", _sync_rm)
+        elif iface_gs is not None and gsettings_has_key(iface_gs, "enable-animations"):
+            bind_switch_row(iface_gs, "enable-animations", rm_row, inverted=True, signals=self._signals)
+        else:
+            rm_row.set_sensitive(False)
+        vis_grp.add(rm_row)
+
+        cursor_sizes = (24, 32, 48, 64)
+        cur_row = Adw.ComboRow(
+            title=t("a11y_cursor_size"),
+            model=Gtk.StringList.new(["24 px", "32 px", "48 px", "64 px"]),
+        )
+        if iface_gs is not None and gsettings_has_key(iface_gs, "cursor-size"):
+            guard_cs = {"busy": False}
+
+            def _sync_cs(*_a: Any) -> None:
+                if guard_cs["busy"]:
+                    return
+                guard_cs["busy"] = True
+                try:
+                    v = int(iface_gs.get_int("cursor-size"))
+                    best = min(range(len(cursor_sizes)), key=lambda idx: abs(cursor_sizes[idx] - v))
+                    cur_row.set_selected(best)
+                finally:
+                    guard_cs["busy"] = False
+
+            def _apply_cs(r: Adw.ComboRow, *_a: Any) -> None:
+                if guard_cs["busy"]:
+                    return
+                guard_cs["busy"] = True
+                try:
+                    idx = max(0, min(len(cursor_sizes) - 1, int(r.get_selected())))
+                    iface_gs.set_int("cursor-size", cursor_sizes[idx])
+                finally:
+                    guard_cs["busy"] = False
+
+            _sync_cs()
+            cur_row.connect("notify::selected", _apply_cs)
+            self._signals.connect(iface_gs, "changed::cursor-size", _sync_cs)
+        else:
+            cur_row.set_sensitive(False)
+        vis_grp.add(cur_row)
+
+        for key, title_k in (
+            ("screen-reader-enabled", "a11y_screen_reader"),
+            ("screen-magnifier-enabled", "a11y_magnifier"),
+            ("screen-keyboard-enabled", "a11y_osk"),
+        ):
+            sw = Adw.SwitchRow(title=t(title_k))
+            if a11y_apps_gs is not None:
+                bind_switch_row(a11y_apps_gs, key, sw, signals=self._signals)
+            else:
+                sw.set_sensitive(False)
+            vis_grp.add(sw)
+
+        always_sw = Adw.SwitchRow(title=t("a11y_always_menu"))
+        if a11y_gs is not None:
+            bind_switch_row(a11y_gs, "always-show-universal-access-status", always_sw, signals=self._signals)
+        else:
+            always_sw.set_sensitive(False)
+        vis_grp.add(always_sw)
+
+        typ_grp = Adw.PreferencesGroup(title=t("a11y_typing_grp"))
+        root.append(typ_grp)
+        for key, title_k in (
+            ("stickykeys-enable", "a11y_sticky_keys"),
+            ("slowkeys-enable", "a11y_slow_keys"),
+            ("bouncekeys-enable", "a11y_bounce_keys"),
+            ("mousekeys-enable", "a11y_mouse_keys"),
+        ):
+            sw = Adw.SwitchRow(title=t(title_k))
+            if a11y_kbd_gs is not None:
+                bind_switch_row(a11y_kbd_gs, key, sw, signals=self._signals)
+            else:
+                sw.set_sensitive(False)
+            typ_grp.add(sw)
+
+        return self._wrap_scroll(root)
 
     def _run_printer_op(self, fn: Callable[[], Any]) -> None:
         threading.Thread(

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Privacy & Security settings page: Screen Lock, Sensors, History/Trash cleanup, and Secure Boot."""
+"""Privacy, Security, Search, and Wellbeing page (with framed Adw.ToggleGroup tabs)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from i18n import t
 from utils import (
     SignalRegistry,
     bind_switch_row,
-    build_page_header,
     gsettings_has_key,
     open_gsettings,
     present_alert,
@@ -71,8 +70,50 @@ def _bind_uint_combo(
     signals.connect(settings, f"changed::{key}", _from_gs)
 
 
-class PrivacyPage(Gtk.ScrolledWindow):
-    """Privacy & Security controls page."""
+def _bind_break_toggle(
+    break_gs: Any,
+    token: str,
+    row: Adw.SwitchRow,
+    *,
+    signals: SignalRegistry,
+) -> None:
+    if break_gs is None or not gsettings_has_key(break_gs, "selected-breaks"):
+        row.set_sensitive(False)
+        return
+    guard = {"busy": False}
+
+    def _from_gs(*_a: Any) -> None:
+        if guard["busy"]:
+            return
+        guard["busy"] = True
+        try:
+            cur = list(break_gs.get_strv("selected-breaks") or [])
+            row.set_active(token in cur)
+        finally:
+            guard["busy"] = False
+
+    def _from_ui(sw: Adw.SwitchRow, *_a: Any) -> None:
+        if guard["busy"]:
+            return
+        guard["busy"] = True
+        try:
+            cur = list(break_gs.get_strv("selected-breaks") or [])
+            want = bool(sw.get_active())
+            if want and token not in cur:
+                cur.append(token)
+            elif not want and token in cur:
+                cur = [x for x in cur if x != token]
+            break_gs.set_strv("selected-breaks", cur)
+        finally:
+            guard["busy"] = False
+
+    _from_gs()
+    row.connect("notify::active", _from_ui)
+    signals.connect(break_gs, "changed::selected-breaks", _from_gs)
+
+
+class PrivacyPage(Gtk.Box):
+    """Privacy, Security, Search, and Digital Wellbeing page."""
 
     def __init__(
         self,
@@ -81,33 +122,48 @@ class PrivacyPage(Gtk.ScrolledWindow):
         parent_window: Optional[Gtk.Window] = None,
         on_toast: Optional[Callable[[str], None]] = None,
     ) -> None:
-        super().__init__()
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.set_vexpand(True)
-        self.set_overlay_scrolling(False)
         self._signals = signals
         self._parent_window = parent_window
         self._on_toast = on_toast
 
+        self._stack = Adw.ViewStack()
+        self._stack.set_vexpand(True)
+        self._stack.add_named(self._build_security_tab(), "security")
+        self._stack.add_named(self._build_wellbeing_tab(), "wellbeing")
+
+        bar = Adw.ToggleGroup()
+        bar.add_css_class("sadeem-segmented-bar")
+        bar.set_halign(Gtk.Align.CENTER)
+        bar.set_margin_top(12)
+        bar.set_margin_bottom(4)
+        bar.add(Adw.Toggle(name="security", label=t("priv_tab_security"), icon_name=safe_icon(["security-high-symbolic"])))
+        bar.add(Adw.Toggle(name="wellbeing", label=t("priv_tab_wellbeing"), icon_name=safe_icon(["system-search-symbolic", "hourglass-symbolic"])))
+        bar.set_active_name("security")
+        bar.connect("notify::active-name", lambda g, _p: g.get_active_name() and self._stack.set_visible_child_name(g.get_active_name()))
+
+        self.append(bar)
+        self.append(self._stack)
+
+    def _wrap_scroll(self, root: Gtk.Widget) -> Gtk.ScrolledWindow:
+        sc = Gtk.ScrolledWindow()
+        sc.set_vexpand(True)
+        sc.set_overlay_scrolling(False)
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
-        self.set_child(clamp)
-
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        root.set_valign(Gtk.Align.START)
-        root.set_margin_top(20)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         clamp.set_child(root)
+        sc.set_child(clamp)
+        return sc
 
-        root.append(
-            build_page_header(
-                ["security-high-symbolic", "preferences-system-privacy-symbolic"],
-                t("privacy_banner_title"),
-                t("privacy_banner_desc"),
-            )
-        )
+    def _build_security_tab(self) -> Gtk.ScrolledWindow:
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        root.set_valign(Gtk.Align.START)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
 
         # 1. Screen Lock
         lock_grp = Adw.PreferencesGroup(title=t("privacy_lock_grp"))
@@ -131,7 +187,7 @@ class PrivacyPage(Gtk.ScrolledWindow):
             ]),
         )
         if session_gs is not None:
-            _bind_uint_combo(session_gs, "idle-delay", blank_row, BLANK_DELAY_SECONDS, signals=signals)
+            _bind_uint_combo(session_gs, "idle-delay", blank_row, BLANK_DELAY_SECONDS, signals=self._signals)
         else:
             blank_row.set_sensitive(False)
         lock_grp.add(blank_row)
@@ -152,10 +208,10 @@ class PrivacyPage(Gtk.ScrolledWindow):
                 screen_gs,
                 "lock-enabled",
                 autolock_row,
-                signals=signals,
+                signals=self._signals,
                 on_sync=lambda active: lock_delay_row.set_sensitive(bool(active)),
             )
-            _bind_uint_combo(screen_gs, "lock-delay", lock_delay_row, LOCK_DELAY_SECONDS, signals=signals)
+            _bind_uint_combo(screen_gs, "lock-delay", lock_delay_row, LOCK_DELAY_SECONDS, signals=self._signals)
         else:
             autolock_row.set_sensitive(False)
             lock_delay_row.set_sensitive(False)
@@ -164,7 +220,7 @@ class PrivacyPage(Gtk.ScrolledWindow):
 
         lock_notif_row = Adw.SwitchRow(title=t("apps_notif_lock_title"), subtitle=t("apps_notif_lock_desc"))
         if notif_gs is not None:
-            bind_switch_row(notif_gs, "show-in-lock-screen", lock_notif_row, signals=signals)
+            bind_switch_row(notif_gs, "show-in-lock-screen", lock_notif_row, signals=self._signals)
         else:
             lock_notif_row.set_sensitive(False)
         lock_grp.add(lock_notif_row)
@@ -177,7 +233,7 @@ class PrivacyPage(Gtk.ScrolledWindow):
 
         loc_row = Adw.SwitchRow(title=t("privacy_loc_title"), subtitle=t("privacy_loc_desc"))
         if loc_gs is not None:
-            bind_switch_row(loc_gs, "enabled", loc_row, signals=signals)
+            bind_switch_row(loc_gs, "enabled", loc_row, signals=self._signals)
         else:
             loc_row.set_sensitive(False)
         sensors_grp.add(loc_row)
@@ -185,8 +241,8 @@ class PrivacyPage(Gtk.ScrolledWindow):
         cam_row = Adw.SwitchRow(title=t("privacy_cam_title"), subtitle=t("privacy_cam_desc"))
         mic_row = Adw.SwitchRow(title=t("privacy_mic_title"), subtitle=t("privacy_mic_desc"))
         if priv_gs is not None:
-            bind_switch_row(priv_gs, "disable-camera", cam_row, inverted=True, signals=signals)
-            bind_switch_row(priv_gs, "disable-microphone", mic_row, inverted=True, signals=signals)
+            bind_switch_row(priv_gs, "disable-camera", cam_row, inverted=True, signals=self._signals)
+            bind_switch_row(priv_gs, "disable-microphone", mic_row, inverted=True, signals=self._signals)
         else:
             cam_row.set_sensitive(False)
             mic_row.set_sensitive(False)
@@ -201,9 +257,9 @@ class PrivacyPage(Gtk.ScrolledWindow):
         trash_auto_row = Adw.SwitchRow(title=t("privacy_auto_trash_title"))
         temp_auto_row = Adw.SwitchRow(title=t("privacy_auto_temp_title"))
         if priv_gs is not None:
-            bind_switch_row(priv_gs, "remember-recent-files", recent_row, signals=signals)
-            bind_switch_row(priv_gs, "remove-old-trash-files", trash_auto_row, signals=signals)
-            bind_switch_row(priv_gs, "remove-old-temp-files", temp_auto_row, signals=signals)
+            bind_switch_row(priv_gs, "remember-recent-files", recent_row, signals=self._signals)
+            bind_switch_row(priv_gs, "remove-old-trash-files", trash_auto_row, signals=self._signals)
+            bind_switch_row(priv_gs, "remove-old-temp-files", temp_auto_row, signals=self._signals)
         else:
             recent_row.set_sensitive(False)
             trash_auto_row.set_sensitive(False)
@@ -248,6 +304,93 @@ class PrivacyPage(Gtk.ScrolledWindow):
         sec_grp.add(sess_row)
 
         self._refresh_security_async()
+        return self._wrap_scroll(root)
+
+    def _build_wellbeing_tab(self) -> Gtk.ScrolledWindow:
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        root.set_valign(Gtk.Align.START)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
+
+        # 1. Desktop Search Providers (org.gnome.desktop.search-providers)
+        srch_grp = Adw.PreferencesGroup(title=t("search_grp_title"), description=t("search_grp_desc"))
+        root.append(srch_grp)
+        search_gs = open_gsettings("org.gnome.desktop.search-providers")
+        ext_sw = Adw.SwitchRow(title=t("search_ext_title"), subtitle=t("search_ext_desc"))
+        if search_gs is not None and gsettings_has_key(search_gs, "disable-external"):
+            bind_switch_row(search_gs, "disable-external", ext_sw, inverted=True, signals=self._signals)
+        else:
+            ext_sw.set_sensitive(False)
+        srch_grp.add(ext_sw)
+
+        # 2. Screen Time Limits & Break Reminders (GNOME 51 schemas)
+        well_grp = Adw.PreferencesGroup(title=t("well_grp_title"))
+        root.append(well_grp)
+
+        st_gs = open_gsettings("org.gnome.desktop.screen-time-limits")
+        limit_sw = Adw.SwitchRow(title=t("well_limit_title"), subtitle=t("well_limit_desc"))
+        hours_adj = Gtk.Adjustment(value=8, lower=1, upper=16, step_increment=1, page_increment=2)
+        hours_row = Adw.SpinRow(title=t("well_limit_hours"), adjustment=hours_adj, digits=0)
+        gray_sw = Adw.SwitchRow(title=t("well_gray_title"), subtitle=t("well_gray_desc"))
+        hist_sw = Adw.SwitchRow(title=t("well_history_title"))
+
+        if st_gs is not None and gsettings_has_key(st_gs, "daily-limit-enabled"):
+            bind_switch_row(
+                st_gs,
+                "daily-limit-enabled",
+                limit_sw,
+                signals=self._signals,
+                on_sync=lambda on: (hours_row.set_sensitive(on), gray_sw.set_sensitive(on)),
+            )
+            if gsettings_has_key(st_gs, "daily-limit-seconds"):
+                guard = {"busy": False}
+
+                def _sync_hrs(*_a: Any) -> None:
+                    if guard["busy"]:
+                        return
+                    guard["busy"] = True
+                    try:
+                        hrs = max(1, min(16, round(int(st_gs.get_uint("daily-limit-seconds")) / 3600)))
+                        hours_row.set_value(float(hrs))
+                    finally:
+                        guard["busy"] = False
+
+                def _apply_hrs(r: Adw.SpinRow, *_a: Any) -> None:
+                    if guard["busy"]:
+                        return
+                    guard["busy"] = True
+                    try:
+                        st_gs.set_uint("daily-limit-seconds", int(r.get_value()) * 3600)
+                    finally:
+                        guard["busy"] = False
+
+                _sync_hrs()
+                hours_row.connect("notify::value", _apply_hrs)
+                self._signals.connect(st_gs, "changed::daily-limit-seconds", _sync_hrs)
+            if gsettings_has_key(st_gs, "grayscale"):
+                bind_switch_row(st_gs, "grayscale", gray_sw, signals=self._signals)
+            if gsettings_has_key(st_gs, "history-enabled"):
+                bind_switch_row(st_gs, "history-enabled", hist_sw, signals=self._signals)
+        else:
+            for w in (limit_sw, hours_row, gray_sw, hist_sw):
+                w.set_sensitive(False)
+
+        well_grp.add(hist_sw)
+        well_grp.add(limit_sw)
+        well_grp.add(hours_row)
+        well_grp.add(gray_sw)
+
+        brk_gs = open_gsettings("org.gnome.desktop.break-reminders")
+        eyes_sw = Adw.SwitchRow(title=t("well_eyes_title"), subtitle=t("well_eyes_desc"))
+        move_sw = Adw.SwitchRow(title=t("well_move_title"), subtitle=t("well_move_desc"))
+        _bind_break_toggle(brk_gs, "eyesight", eyes_sw, signals=self._signals)
+        _bind_break_toggle(brk_gs, "movement", move_sw, signals=self._signals)
+        well_grp.add(eyes_sw)
+        well_grp.add(move_sw)
+
+        return self._wrap_scroll(root)
 
     def _notify(self, msg: str) -> None:
         if self._on_toast is not None:

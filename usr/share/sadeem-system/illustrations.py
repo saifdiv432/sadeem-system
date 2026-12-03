@@ -1,233 +1,395 @@
 # -*- coding: utf-8 -*-
-"""Lightweight theme-adaptive vector illustrations rendered via Gtk.DrawingArea + Cairo."""
+"""High-definition theme-adaptive SVG illustrations with smooth hover animations."""
 
 from __future__ import annotations
 
 import math
-from typing import Callable
+from typing import Any, Callable
 
-import cairo
 import gi
 
+gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, Gdk, GLib, Gtk
 
-from backends.theme_backend import detect_current_color, hex_to_rgb
+from backends.theme_backend import detect_current_color
 
-
-def _rounded_rect(cr: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> None:
-    r = min(r, w / 2.0, h / 2.0)
-    cr.new_sub_path()
-    cr.arc(x + w - r, y + r, r, -math.pi / 2.0, 0.0)
-    cr.arc(x + w - r, y + h - r, r, 0.0, math.pi / 2.0)
-    cr.arc(x + r, y + h - r, r, math.pi / 2.0, math.pi)
-    cr.arc(x + r, y + r, r, math.pi, 3.0 * math.pi / 2.0)
-    cr.close_path()
+# Explicit pointer cursor & finger shapes built cleanly in SVG coordinates (viewBox 0 0 180 104)
+_CURSOR_SVG = (
+    '<path d="M0,0 L0,14 L4,11 L7,17 L9.5,15.8 L6.6,9.8 L11.5,9.5 Z" '
+    'fill="#ffffff" stroke="#14141a" stroke-width="1.2" stroke-linejoin="round"/>'
+)
 
 
-def _theme_palette() -> tuple[bool, tuple[float, float, float]]:
+def _palette() -> tuple[bool, str]:
     sm = Adw.StyleManager.get_default()
     is_dark = bool(sm.get_dark()) if sm is not None else True
     try:
-        acc = hex_to_rgb(detect_current_color())
+        acc = detect_current_color() or "#7a1c33"
     except Exception:
-        acc = (0.48, 0.11, 0.20)
+        acc = "#7a1c33"
+    if not acc.startswith("#") or len(acc) != 7:
+        acc = "#7a1c33"
     return is_dark, acc
 
 
-def _draw_theme_card(cr: cairo.Context, w: float, h: float, variant: str) -> None:
-    _is_sys_dark, acc = _theme_palette()
+def _ease_wave(phase: float) -> float:
+    """Smooth 0 -> 1 -> 0 sine ease for gentle continuous hover animation."""
+    return 0.5 - 0.5 * math.cos(2.0 * math.pi * max(0.0, min(1.0, phase)))
+
+
+def _svg_wrap(inner: str, *, dark: bool, defs: str = "") -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 104">'
+        f"<defs>{defs}</defs>"
+        f"{inner}"
+        "</svg>"
+    )
+
+
+def _svg_theme_card(phase: float, dark_sys: bool, acc: str, variant: str) -> str:
     dark_card = variant == "dark"
-    bg = (0.14, 0.14, 0.17) if dark_card else (0.93, 0.94, 0.96)
-    win = (0.22, 0.22, 0.26) if dark_card else (1.0, 1.0, 1.0)
-    fg = (0.88, 0.88, 0.92) if dark_card else (0.20, 0.22, 0.25)
+    t = _ease_wave(phase)
+    bg1 = "#191a22" if dark_card else "#ebedf3"
+    bg2 = "#232532" if dark_card else "#dfe3ed"
+    win = "#2b2d3a" if dark_card else "#ffffff"
+    hdr = "#323445" if dark_card else "#f3f4f8"
+    stroke = "rgba(255,255,255,0.14)" if dark_card else "rgba(20,24,36,0.12)"
+    muted = "rgba(255,255,255,0.22)" if dark_card else "rgba(30,34,48,0.16)"
+    fg = "#f2f3f8" if dark_card else "#202430"
 
-    # Wallpaper canvas
-    _rounded_rect(cr, 4, 4, w - 8, h - 8, 12)
-    cr.set_source_rgb(*bg)
-    cr.fill()
-    # Accent glow strip
-    _rounded_rect(cr, 10, 10, w - 20, 10, 5)
-    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.85)
-    cr.fill()
-    # Mini window
-    _rounded_rect(cr, 20, 28, w - 40, h - 46, 8)
-    cr.set_source_rgb(*win)
-    cr.fill_preserve()
-    cr.set_source_rgba(fg[0], fg[1], fg[2], 0.20)
-    cr.set_line_width(1.2)
-    cr.stroke()
-    # Title dots + mini controls
-    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.95)
-    _rounded_rect(cr, 28, 36, 36, 7, 3.5)
-    cr.fill()
-    _rounded_rect(cr, 28, 50, w - 72, 6, 3)
-    cr.set_source_rgba(fg[0], fg[1], fg[2], 0.28)
-    cr.fill()
-
-
-def _draw_hot_corner(cr: cairo.Context, w: float, h: float, _variant: str) -> None:
-    dark, acc = _theme_palette()
-    bg = (0.16, 0.17, 0.20) if dark else (0.91, 0.92, 0.95)
-    _rounded_rect(cr, 4, 4, w - 8, h - 8, 10)
-    cr.set_source_rgb(*bg)
-    cr.fill()
-    # Highlighted top-left corner ripple
-    cr.save()
-    _rounded_rect(cr, 4, 4, w - 8, h - 8, 10)
-    cr.clip()
-    cr.arc(8, 8, 30, 0, 2 * math.pi)
-    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.35)
-    cr.fill()
-    cr.arc(8, 8, 15, 0, 2 * math.pi)
-    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.85)
-    cr.fill()
-    cr.restore()
-    # Overview mini window grid in center
-    _rounded_rect(cr, w * 0.28, h * 0.34, w * 0.22, h * 0.34, 5)
-    cr.set_source_rgba(1, 1, 1, 0.28 if dark else 0.75)
-    cr.fill()
-    _rounded_rect(cr, w * 0.54, h * 0.34, w * 0.22, h * 0.34, 5)
-    cr.fill()
+    wx = 24.0 + 4.0 * t
+    wy = 22.0 - 2.0 * t
+    defs = (
+        f'<linearGradient id="wp" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="{bg1}"/>'
+        f'<stop offset="65%" stop-color="{bg2}"/>'
+        f'<stop offset="100%" stop-color="{acc}" stop-opacity="0.38"/>'
+        "</linearGradient>"
+    )
+    inner = f"""
+    <rect x="3" y="3" width="174" height="98" rx="12" fill="url(#wp)" stroke="{stroke}" stroke-width="1.2"/>
+    <rect x="52" y="8" width="76" height="8" rx="4" fill="{win}" fill-opacity="0.82"/>
+    <rect x="58" y="10.5" width="20" height="3" rx="1.5" fill="{acc}"/>
+    <rect x="{wx:.1f}" y="{wy:.1f}" width="118" height="62" rx="9" fill="{win}" stroke="{stroke}" stroke-width="1.2"/>
+    <path d="M{wx:.1f},{wy+9:.1f} Q{wx:.1f},{wy:.1f} {wx+9:.1f},{wy:.1f} L{wx+109:.1f},{wy:.1f} Q{wx+118:.1f},{wy:.1f} {wx+118:.1f},{wy+9:.1f} L{wx+118:.1f},{wy+16:.1f} L{wx:.1f},{wy+16:.1f} Z" fill="{hdr}"/>
+    <circle cx="{wx+105:.1f}" cy="{wy+8:.1f}" r="2.6" fill="{acc}"/>
+    <circle cx="{wx+97:.1f}" cy="{wy+8:.1f}" r="2.6" fill="{muted}"/>
+    <rect x="{wx+10:.1f}" y="{wy+24:.1f}" width="44" height="7" rx="3.5" fill="{acc}"/>
+    <rect x="{wx+10:.1f}" y="{wy+37:.1f}" width="88" height="5" rx="2.5" fill="{muted}"/>
+    <rect x="{wx+10:.1f}" y="{wy+47:.1f}" width="64" height="5" rx="2.5" fill="{muted}"/>
+    <rect x="64" y="86" width="52" height="9" rx="4.5" fill="{win}" fill-opacity="0.90" stroke="{stroke}" stroke-width="0.9"/>
+    <circle cx="75" cy="90.5" r="2.4" fill="{acc}"/>
+    <circle cx="85" cy="90.5" r="2.4" fill="{fg}" fill-opacity="0.45"/>
+    <circle cx="95" cy="90.5" r="2.4" fill="{fg}" fill-opacity="0.45"/>
+    <circle cx="105" cy="90.5" r="2.4" fill="{fg}" fill-opacity="0.45"/>
+    """
+    return _svg_wrap(inner, dark=dark_card, defs=defs)
 
 
-def _draw_edge_tiling(cr: cairo.Context, w: float, h: float, _variant: str) -> None:
-    dark, acc = _theme_palette()
-    bg = (0.16, 0.17, 0.20) if dark else (0.91, 0.92, 0.95)
-    _rounded_rect(cr, 4, 4, w - 8, h - 8, 10)
-    cr.set_source_rgb(*bg)
-    cr.fill()
-    # Left snapped half window
-    _rounded_rect(cr, 10, 12, (w - 24) / 2.0, h - 24, 6)
-    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.32)
-    cr.fill_preserve()
-    cr.set_source_rgb(*acc)
-    cr.set_line_width(1.8)
-    cr.stroke()
-    # Right snapped half window
-    _rounded_rect(cr, w / 2.0 + 2, 12, (w - 24) / 2.0, h - 24, 6)
-    cr.set_source_rgba(1, 1, 1, 0.22 if dark else 0.72)
-    cr.fill()
+def _svg_hot_corner(phase: float, dark: bool, acc: str) -> str:
+    t = _ease_wave(phase)
+    bg = "#1d1f28" if dark else "#edf0f6"
+    card = "#2c2f3c" if dark else "#ffffff"
+    stroke = "rgba(255,255,255,0.14)" if dark else "rgba(20,24,36,0.14)"
+    r1 = 15.0 + 13.0 * t
+    r2 = 8.0 + 5.0 * t
+    cx = 24.0 - 13.0 * t
+    cy = 24.0 - 13.0 * t
+    scale_w = 1.0 + 0.06 * t
+    defs = (
+        '<clipPath id="hc_clip"><rect x="4" y="4" width="172" height="96" rx="11"/></clipPath>'
+    )
+    inner = f"""
+    <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+    <g clip-path="url(#hc_clip)">
+      <circle cx="6" cy="6" r="{r1:.1f}" fill="{acc}" fill-opacity="0.24"/>
+      <circle cx="6" cy="6" r="{r2:.1f}" fill="{acc}" fill-opacity="0.72"/>
+    </g>
+    <g transform="translate(90 54) scale({scale_w:.3f}) translate(-90 -54)">
+      <rect x="46" y="31" width="40" height="36" rx="6" fill="{card}" stroke="{stroke}" stroke-width="1"/>
+      <rect x="51" y="36" width="18" height="4" rx="2" fill="{acc}" fill-opacity="0.8"/>
+      <rect x="94" y="31" width="40" height="36" rx="6" fill="{card}" stroke="{stroke}" stroke-width="1"/>
+      <rect x="99" y="36" width="20" height="4" rx="2" fill="rgba(140,145,165,0.4)"/>
+    </g>
+    <g transform="translate({cx:.1f} {cy:.1f})">{_CURSOR_SVG}</g>
+    """
+    return _svg_wrap(inner, dark=dark, defs=defs)
 
 
-def _draw_workspaces_monitors(cr: cairo.Context, w: float, h: float, variant: str) -> None:
-    dark, acc = _theme_palette()
-    box_bg = (0.17, 0.18, 0.21) if dark else (0.90, 0.92, 0.95)
-    mw = (w - 26) / 2.0
-    mh = h - 24
-    # Primary monitor
-    _rounded_rect(cr, 8, 10, mw, mh, 7)
-    cr.set_source_rgb(*box_bg)
-    cr.fill()
-    _rounded_rect(cr, 14, 16, mw - 12, mh - 12, 5)
-    cr.set_source_rgba(acc[0], acc[1], acc[2], 0.85)
-    cr.fill()
-    # Secondary monitor
-    _rounded_rect(cr, 18 + mw, 10, mw, mh, 7)
-    cr.set_source_rgb(*box_bg)
-    cr.fill()
-    _rounded_rect(cr, 24 + mw, 16, mw - 12, mh - 12, 5)
-    if variant == "all":
-        cr.set_source_rgba(acc[0], acc[1], acc[2], 0.85)
-    else:
-        cr.set_source_rgba(0.5, 0.5, 0.55, 0.35)
-    cr.fill()
+def _svg_edge_tiling(phase: float, dark: bool, acc: str) -> str:
+    t = _ease_wave(phase)
+    bg = "#1d1f28" if dark else "#edf0f6"
+    card = "#2c2f3c" if dark else "#ffffff"
+    stroke = "rgba(255,255,255,0.14)" if dark else "rgba(20,24,36,0.14)"
+    wx = 26.0 - 14.0 * t
+    ww = 72.0 + 4.0 * t
+    inner = f"""
+    <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+    <rect x="10" y="10" width="77" height="84" rx="7" fill="{acc}" fill-opacity="{0.15 + 0.16 * t:.2f}" stroke="{acc}" stroke-width="1.6" stroke-dasharray="4 3"/>
+    <rect x="{wx:.1f}" y="13" width="{ww:.1f}" height="78" rx="6" fill="{card}" stroke="{acc}" stroke-width="1.5"/>
+    <rect x="{wx+8:.1f}" y="21" width="32" height="5" rx="2.5" fill="{acc}"/>
+    <rect x="{wx+8:.1f}" y="32" width="50" height="4" rx="2" fill="rgba(140,145,165,0.35)"/>
+    <rect x="93" y="13" width="75" height="78" rx="6" fill="{card}" fill-opacity="0.55" stroke="{stroke}" stroke-width="1"/>
+    <g transform="translate({wx+14:.1f} 19)">{_CURSOR_SVG}</g>
+    """
+    return _svg_wrap(inner, dark=dark)
 
 
-def _draw_touchpad_action(cr: cairo.Context, w: float, h: float, variant: str) -> None:
-    dark, acc = _theme_palette()
-    pad_bg = (0.18, 0.19, 0.22) if dark else (0.89, 0.90, 0.94)
-    fg = (0.85, 0.87, 0.90) if dark else (0.25, 0.27, 0.30)
+def _svg_workspaces_monitors(phase: float, dark: bool, acc: str, variant: str) -> str:
+    t = _ease_wave(phase)
+    bezel = "#171922" if dark else "#d8dde8"
+    screen = "#252836" if dark else "#f7f8fc"
+    win = "#34384c" if dark else "#ffffff"
+    stroke = "rgba(255,255,255,0.14)" if dark else "rgba(20,24,36,0.14)"
+    shift_x = -8.0 * t
+    defs = (
+        '<clipPath id="mon1"><rect x="11" y="14" width="70" height="56" rx="5"/></clipPath>'
+        '<clipPath id="mon2"><rect x="99" y="14" width="70" height="56" rx="5"/></clipPath>'
+    )
+    sec_fill = acc if variant == "all" else "rgba(130,135,155,0.38)"
+    sec_slide = (f'transform="translate({shift_x:.1f} 0)"' if variant == "all" else "")
+    inner = f"""
+    <rect x="7" y="10" width="78" height="64" rx="8" fill="{bezel}" stroke="{stroke}" stroke-width="1.1"/>
+    <rect x="11" y="14" width="70" height="56" rx="5" fill="{screen}"/>
+    <g clip-path="url(#mon1)">
+      <g transform="translate({shift_x:.1f} 0)">
+        <rect x="18" y="21" width="56" height="42" rx="5" fill="{win}" stroke="{acc}" stroke-width="1.3"/>
+        <rect x="23" y="27" width="24" height="4" rx="2" fill="{acc}"/>
+      </g>
+    </g>
+    <rect x="38" y="75" width="16" height="7" rx="2" fill="{bezel}"/>
+    <rect x="30" y="82" width="32" height="4" rx="2" fill="{bezel}"/>
 
-    _rounded_rect(cr, 6, 6, w - 12, h - 12, 10)
-    cr.set_source_rgb(*pad_bg)
-    cr.fill_preserve()
-    cr.set_source_rgba(fg[0], fg[1], fg[2], 0.22)
-    cr.set_line_width(1.2)
-    cr.stroke()
+    <rect x="95" y="10" width="78" height="64" rx="8" fill="{bezel}" stroke="{stroke}" stroke-width="1.1"/>
+    <rect x="99" y="14" width="70" height="56" rx="5" fill="{screen}"/>
+    <g clip-path="url(#mon2)">
+      <g {sec_slide}>
+        <rect x="106" y="21" width="56" height="42" rx="5" fill="{win}" stroke="{sec_fill}" stroke-width="1.3"/>
+        <rect x="111" y="27" width="24" height="4" rx="2" fill="{sec_fill}"/>
+      </g>
+    </g>
+    <rect x="126" y="75" width="16" height="7" rx="2" fill="{bezel}"/>
+    <rect x="118" y="82" width="32" height="4" rx="2" fill="{bezel}"/>
+    """
+    return _svg_wrap(inner, dark=dark, defs=defs)
+
+
+def _svg_touchpad(phase: float, dark: bool, acc: str, variant: str) -> str:
+    t = _ease_wave(phase)
+    pad = "#20232d" if dark else "#e7ebf3"
+    surf = "#2b2f3d" if dark else "#ffffff"
+    stroke = "rgba(255,255,255,0.14)" if dark else "rgba(20,24,36,0.14)"
+    muted = "rgba(255,255,255,0.16)" if dark else "rgba(20,24,36,0.10)"
 
     if variant in ("natural", "traditional"):
-        # Vertical scroll bar + arrow direction
-        _rounded_rect(cr, w * 0.22, 16, w * 0.56, h - 32, 6)
-        cr.set_source_rgba(fg[0], fg[1], fg[2], 0.14)
-        cr.fill()
-        cr.set_source_rgb(*acc)
-        cx = w * 0.5
-        if variant == "natural":
-            # Content moves up with fingers moving up
-            cr.move_to(cx, h * 0.28)
-            cr.line_to(cx - 10, h * 0.48)
-            cr.line_to(cx + 10, h * 0.48)
-        else:
-            # Scrollbar / view downward
-            cr.move_to(cx, h * 0.72)
-            cr.line_to(cx - 10, h * 0.52)
-            cr.line_to(cx + 10, h * 0.52)
-        cr.close_path()
-        cr.fill()
-    elif variant == "tap":
-        cr.arc(w * 0.5, h * 0.5, 16, 0, 2 * math.pi)
-        cr.set_source_rgba(acc[0], acc[1], acc[2], 0.30)
-        cr.fill()
-        cr.arc(w * 0.5, h * 0.5, 8, 0, 2 * math.pi)
-        cr.set_source_rgb(*acc)
-        cr.fill()
-    elif variant == "secondary_fingers":
-        for dx in (-11, 11):
-            cr.arc(w * 0.5 + dx, h * 0.5, 7, 0, 2 * math.pi)
-            cr.set_source_rgb(*acc)
-            cr.fill()
-    elif variant == "secondary_areas":
-        # Bottom-right click corner highlighted
-        _rounded_rect(cr, w * 0.52, h * 0.62, w * 0.40 - 6, h * 0.30, 5)
-        cr.set_source_rgb(*acc)
-        cr.fill()
-    elif variant == "scroll_two":
-        for dx in (-9, 9):
-            _rounded_rect(cr, w * 0.5 + dx - 4, h * 0.26, 8, h * 0.48, 4)
-            cr.set_source_rgb(*acc)
-            cr.fill()
-    elif variant == "scroll_edge":
-        _rounded_rect(cr, w - 22, 14, 8, h - 28, 4)
-        cr.set_source_rgb(*acc)
-        cr.fill()
+        dy = (-10.0 * t) if variant == "natural" else (10.0 * t)
+        arrow_d = (
+            "M126,34 L117,46 L135,46 Z"
+            if variant == "natural"
+            else "M126,70 L117,58 L135,58 Z"
+        )
+        inner = f"""
+        <rect x="8" y="6" width="164" height="92" rx="12" fill="{pad}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="20" y="15" width="78" height="74" rx="8" fill="{surf}" stroke="{stroke}" stroke-width="1"/>
+        <g transform="translate(0 {dy:.1f})">
+          <rect x="28" y="24" width="44" height="6" rx="3" fill="{acc}"/>
+          <rect x="28" y="36" width="60" height="5" rx="2.5" fill="{muted}"/>
+          <rect x="28" y="46" width="52" height="5" rx="2.5" fill="{muted}"/>
+          <rect x="28" y="56" width="58" height="5" rx="2.5" fill="{muted}"/>
+          <rect x="28" y="66" width="40" height="5" rx="2.5" fill="{muted}"/>
+        </g>
+        <rect x="110" y="18" width="44" height="68" rx="9" fill="{surf}" stroke="{stroke}" stroke-width="1"/>
+        <path d="{arrow_d}" fill="{acc}"/>
+        <circle cx="132" cy="{62 + dy*0.4:.1f}" r="7.5" fill="{acc}" fill-opacity="0.28"/>
+        <circle cx="132" cy="{62 + dy*0.4:.1f}" r="4.2" fill="{acc}"/>
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    if variant == "tap":
+        r_outer = 14.0 + 12.0 * t
+        r_mid = 8.0 + 5.0 * t
+        inner = f"""
+        <rect x="8" y="6" width="164" height="92" rx="12" fill="{pad}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="22" y="16" width="136" height="72" rx="9" fill="{surf}" stroke="{stroke}" stroke-width="1"/>
+        <circle cx="90" cy="52" r="{r_outer:.1f}" fill="{acc}" fill-opacity="{0.26 - 0.14*t:.2f}"/>
+        <circle cx="90" cy="52" r="{r_mid:.1f}" fill="{acc}" fill-opacity="0.45"/>
+        <circle cx="90" cy="52" r="5.5" fill="{acc}"/>
+        <path d="M90,52 L90,74 Q90,81 97,81 L107,81 Q113,81 113,73 L113,60" fill="none" stroke="{acc}" stroke-width="2.4" stroke-linecap="round"/>
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    if variant == "secondary_fingers":
+        r = 10.0 + 6.0 * t
+        inner = f"""
+        <rect x="8" y="6" width="164" height="92" rx="12" fill="{pad}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="22" y="16" width="136" height="72" rx="9" fill="{surf}" stroke="{stroke}" stroke-width="1"/>
+        <circle cx="74" cy="50" r="{r:.1f}" fill="{acc}" fill-opacity="0.25"/>
+        <circle cx="106" cy="50" r="{r:.1f}" fill="{acc}" fill-opacity="0.25"/>
+        <circle cx="74" cy="50" r="6" fill="{acc}"/>
+        <circle cx="106" cy="50" r="6" fill="{acc}"/>
+        <rect x="67" y="56" width="14" height="22" rx="7" fill="{acc}" fill-opacity="0.68"/>
+        <rect x="99" y="56" width="14" height="22" rx="7" fill="{acc}" fill-opacity="0.68"/>
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    if variant == "secondary_areas":
+        inner = f"""
+        <rect x="8" y="6" width="164" height="92" rx="12" fill="{pad}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="22" y="16" width="136" height="72" rx="9" fill="{surf}" stroke="{stroke}" stroke-width="1"/>
+        <line x1="90" y1="62" x2="90" y2="88" stroke="{stroke}" stroke-width="1.2"/>
+        <line x1="22" y1="62" x2="158" y2="62" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="91" y="63" width="66" height="24" rx="6" fill="{acc}" fill-opacity="{0.45 + 0.35*t:.2f}"/>
+        <circle cx="124" cy="75" r="{5 + 4*t:.1f}" fill="#ffffff" fill-opacity="0.85"/>
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    if variant == "scroll_two":
+        shift = -8.0 * t
+        inner = f"""
+        <rect x="8" y="6" width="164" height="92" rx="12" fill="{pad}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="22" y="16" width="136" height="72" rx="9" fill="{surf}" stroke="{stroke}" stroke-width="1"/>
+        <g transform="translate(0 {shift:.1f})">
+          <rect x="74" y="34" width="11" height="36" rx="5.5" fill="{acc}"/>
+          <rect x="95" y="34" width="11" height="36" rx="5.5" fill="{acc}"/>
+          <circle cx="79.5" cy="40" r="4" fill="#ffffff" fill-opacity="0.7"/>
+          <circle cx="100.5" cy="40" r="4" fill="#ffffff" fill-opacity="0.7"/>
+        </g>
+        <path d="M90,22 L84,30 L96,30 Z" fill="{acc}" fill-opacity="0.6"/>
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    # scroll_edge
+    shift = -10.0 * t
+    inner = f"""
+    <rect x="8" y="6" width="164" height="92" rx="12" fill="{pad}" stroke="{stroke}" stroke-width="1.2"/>
+    <rect x="22" y="16" width="136" height="72" rx="9" fill="{surf}" stroke="{stroke}" stroke-width="1"/>
+    <rect x="136" y="21" width="15" height="62" rx="7.5" fill="{acc}" fill-opacity="0.20"/>
+    <rect x="138" y="{36 + shift:.1f}" width="11" height="30" rx="5.5" fill="{acc}"/>
+    """
+    return _svg_wrap(inner, dark=dark)
 
 
-_RENDERERS: dict[str, Callable[[cairo.Context, float, float, str], None]] = {
-    "theme_dark": lambda cr, w, h, _v: _draw_theme_card(cr, w, h, "dark"),
-    "theme_light": lambda cr, w, h, _v: _draw_theme_card(cr, w, h, "light"),
-    "hot_corner": _draw_hot_corner,
-    "edge_tiling": _draw_edge_tiling,
-    "ws_primary": lambda cr, w, h, _v: _draw_workspaces_monitors(cr, w, h, "primary"),
-    "ws_all": lambda cr, w, h, _v: _draw_workspaces_monitors(cr, w, h, "all"),
-    "scroll_natural": lambda cr, w, h, _v: _draw_touchpad_action(cr, w, h, "natural"),
-    "scroll_traditional": lambda cr, w, h, _v: _draw_touchpad_action(cr, w, h, "traditional"),
-    "tap": lambda cr, w, h, _v: _draw_touchpad_action(cr, w, h, "tap"),
-    "secondary_fingers": lambda cr, w, h, _v: _draw_touchpad_action(cr, w, h, "secondary_fingers"),
-    "secondary_areas": lambda cr, w, h, _v: _draw_touchpad_action(cr, w, h, "secondary_areas"),
-    "scroll_two": lambda cr, w, h, _v: _draw_touchpad_action(cr, w, h, "scroll_two"),
-    "scroll_edge": lambda cr, w, h, _v: _draw_touchpad_action(cr, w, h, "scroll_edge"),
+def render_illustration_svg(
+    kind: str,
+    *,
+    phase: float = 0.0,
+    dark: bool | None = None,
+    accent: str | None = None,
+) -> str:
+    """Return high-definition SVG markup string for an illustration & animation phase."""
+    sys_dark, sys_acc = _palette()
+    is_dark = sys_dark if dark is None else bool(dark)
+    acc = accent or sys_acc
+
+    if kind == "theme_dark":
+        return _svg_theme_card(phase, is_dark, acc, "dark")
+    if kind == "theme_light":
+        return _svg_theme_card(phase, is_dark, acc, "light")
+    if kind == "hot_corner":
+        return _svg_hot_corner(phase, is_dark, acc)
+    if kind == "edge_tiling":
+        return _svg_edge_tiling(phase, is_dark, acc)
+    if kind == "ws_primary":
+        return _svg_workspaces_monitors(phase, is_dark, acc, "primary")
+    if kind == "ws_all":
+        return _svg_workspaces_monitors(phase, is_dark, acc, "all")
+    touch_map = {
+        "scroll_natural": "natural",
+        "scroll_traditional": "traditional",
+        "tap": "tap",
+        "secondary_fingers": "secondary_fingers",
+        "secondary_areas": "secondary_areas",
+        "scroll_two": "scroll_two",
+        "scroll_edge": "scroll_edge",
+    }
+    return _svg_touchpad(phase, is_dark, acc, touch_map.get(kind, "tap"))
+
+
+_RENDERERS: dict[str, Callable[[float, bool, str], str]] = {
+    "theme_dark": lambda ph, dk, acc: render_illustration_svg("theme_dark", phase=ph, dark=dk, accent=acc),
+    "theme_light": lambda ph, dk, acc: render_illustration_svg("theme_light", phase=ph, dark=dk, accent=acc),
+    "hot_corner": lambda ph, dk, acc: render_illustration_svg("hot_corner", phase=ph, dark=dk, accent=acc),
+    "edge_tiling": lambda ph, dk, acc: render_illustration_svg("edge_tiling", phase=ph, dark=dk, accent=acc),
+    "ws_primary": lambda ph, dk, acc: render_illustration_svg("ws_primary", phase=ph, dark=dk, accent=acc),
+    "ws_all": lambda ph, dk, acc: render_illustration_svg("ws_all", phase=ph, dark=dk, accent=acc),
+    "scroll_natural": lambda ph, dk, acc: render_illustration_svg("scroll_natural", phase=ph, dark=dk, accent=acc),
+    "scroll_traditional": lambda ph, dk, acc: render_illustration_svg("scroll_traditional", phase=ph, dark=dk, accent=acc),
+    "tap": lambda ph, dk, acc: render_illustration_svg("tap", phase=ph, dark=dk, accent=acc),
+    "secondary_fingers": lambda ph, dk, acc: render_illustration_svg("secondary_fingers", phase=ph, dark=dk, accent=acc),
+    "secondary_areas": lambda ph, dk, acc: render_illustration_svg("secondary_areas", phase=ph, dark=dk, accent=acc),
+    "scroll_two": lambda ph, dk, acc: render_illustration_svg("scroll_two", phase=ph, dark=dk, accent=acc),
+    "scroll_edge": lambda ph, dk, acc: render_illustration_svg("scroll_edge", phase=ph, dark=dk, accent=acc),
 }
 
 
-def build_illustration_widget(kind: str, width: int = 160, height: int = 92) -> Gtk.DrawingArea:
-    """Create a crisp Cairo Gtk.DrawingArea illustration for UI cards."""
-    area = Gtk.DrawingArea()
-    area.set_content_width(width)
-    area.set_content_height(height)
-    area.set_halign(Gtk.Align.CENTER)
-    area.set_valign(Gtk.Align.CENTER)
-    draw_fn = _RENDERERS.get(kind, _draw_edge_tiling)
+def _svg_texture(kind: str, phase: float) -> Gdk.Texture:
+    svg_bytes = render_illustration_svg(kind, phase=phase).encode("utf-8")
+    return Gdk.Texture.new_from_bytes(GLib.Bytes.new(svg_bytes))
 
-    def _on_draw(_da: Gtk.DrawingArea, cr: cairo.Context, w: int, h: int) -> None:
-        draw_fn(cr, float(w), float(h), kind)
 
-    area.set_draw_func(_on_draw)
+def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str) -> None:
+    state: dict[str, Any] = {"timer": 0, "phase": 0.0}
+
+    def _refresh(ph: float) -> None:
+        try:
+            pic.set_paintable(_svg_texture(kind, ph))
+        except Exception:
+            pass
+
+    def _stop() -> None:
+        tid = state["timer"]
+        if tid:
+            GLib.source_remove(tid)
+            state["timer"] = 0
+        state["phase"] = 0.0
+        _refresh(0.0)
+
+    def _tick() -> bool:
+        if not state["timer"]:
+            return False
+        state["phase"] = (state["phase"] + 0.055) % 1.0
+        _refresh(state["phase"])
+        return True
+
+    def _on_enter(*_a: Any) -> None:
+        if not state["timer"]:
+            state["timer"] = GLib.timeout_add(45, _tick)
+
+    def _on_leave(*_a: Any) -> None:
+        _stop()
+
+    motion = Gtk.EventControllerMotion.new()
+    motion.connect("enter", _on_enter)
+    motion.connect("leave", _on_leave)
+    host_widget.add_controller(motion)
+    host_widget.connect("unrealize", lambda *_a: _stop())
+
     sm = Adw.StyleManager.get_default()
     if sm is not None:
-        sm.connect("notify::dark", lambda *_a: area.queue_draw())
-    return area
+        sm.connect("notify::dark", lambda *_a: _refresh(state["phase"]))
+        sm.connect("notify::accent-color", lambda *_a: _refresh(state["phase"]))
+
+
+def build_illustration_widget(
+    kind: str,
+    width: int = 160,
+    height: int = 92,
+    *,
+    attach_hover: bool = True,
+) -> Gtk.Picture:
+    """Create a crisp vector SVG Gtk.Picture illustration with smooth hover motion."""
+    pic = Gtk.Picture()
+    pic.set_size_request(width, height)
+    pic.set_can_shrink(True)
+    pic.set_content_fit(Gtk.ContentFit.CONTAIN)
+    pic.set_halign(Gtk.Align.CENTER)
+    pic.set_valign(Gtk.Align.CENTER)
+    pic.set_paintable(_svg_texture(kind, 0.0))
+    if attach_hover:
+        _attach_hover_animation(pic, pic, kind)
+    return pic
 
 
 def build_visual_option_button(
@@ -235,22 +397,24 @@ def build_visual_option_button(
     label: str,
     on_select: Callable[[], None],
     *,
-    width: int = 168,
-    height: int = 92,
-) -> tuple[Gtk.Button, Gtk.DrawingArea]:
-    """Create an interactive visual card button pairing a Cairo illustration with a label."""
+    width: int = 176,
+    height: int = 98,
+) -> tuple[Gtk.Button, Gtk.Picture]:
+    """Create an interactive visual card button pairing a hover-animated SVG illustration and label."""
     btn = Gtk.Button()
     btn.add_css_class("flat")
     btn.add_css_class("sadeem-visual-card")
     btn.set_hexpand(True)
 
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    box.set_margin_top(8)
-    box.set_margin_bottom(8)
-    box.set_margin_start(8)
-    box.set_margin_end(8)
+    box.set_margin_top(6)
+    box.set_margin_bottom(6)
+    box.set_margin_start(6)
+    box.set_margin_end(6)
 
-    art = build_illustration_widget(kind, width=width, height=height)
+    art = build_illustration_widget(kind, width=width, height=height, attach_hover=False)
+    _attach_hover_animation(btn, art, kind)
+
     lbl = Gtk.Label(label=label)
     lbl.add_css_class("heading")
     lbl.set_wrap(True)

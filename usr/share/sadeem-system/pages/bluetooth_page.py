@@ -23,7 +23,16 @@ from backends.bluetooth_backend import (
     set_bluetooth_power,
 )
 from i18n import t
-from utils import SignalRegistry, build_page_header, safe_icon
+from utils import SignalRegistry, safe_icon
+
+
+def _safe_bt_row(title: str, subtitle: str = "") -> Adw.ActionRow:
+    r = Adw.ActionRow()
+    r.set_use_markup(False)
+    r.set_title(title)
+    if subtitle:
+        r.set_subtitle(subtitle)
+    return r
 
 
 class BluetoothPage(Gtk.ScrolledWindow):
@@ -45,25 +54,17 @@ class BluetoothPage(Gtk.ScrolledWindow):
         self._found_rows: list[Gtk.Widget] = []
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(20)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
         clamp.set_child(root)
-
-        root.append(
-            build_page_header(
-                ["bluetooth-active-symbolic", "bluetooth-symbolic"],
-                t("nav_bluetooth"),
-                t("nav_bluetooth_desc"),
-            )
-        )
 
         pwr_grp = Adw.PreferencesGroup()
         root.append(pwr_grp)
@@ -132,7 +133,7 @@ class BluetoothPage(Gtk.ScrolledWindow):
         else:
             for d in paired:
                 sub = t("bt_connected") if d["connected"] else t("bt_paired")
-                row = Adw.ActionRow(title=d["name"], subtitle=f"{sub} • {d['mac']}")
+                row = _safe_bt_row(d["name"], f"{sub} • {d['mac']}")
                 row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon([d["icon"], "bluetooth-symbolic"])))
 
                 btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -144,11 +145,11 @@ class BluetoothPage(Gtk.ScrolledWindow):
                 else:
                     b_conn = Gtk.Button(label=t("bt_connect_btn"))
                     b_conn.add_css_class("pill")
-                    b_conn.add_css_class("suggested-action")
                     b_conn.connect("clicked", lambda _b, m=d["mac"]: self._run_action(lambda: connect_bluetooth_device(m)))
 
-                b_rem = Gtk.Button(label=t("bt_remove_btn"))
+                b_rem = Gtk.Button(icon_name=safe_icon(["user-trash-symbolic", "edit-delete-symbolic"]))
                 b_rem.add_css_class("flat")
+                b_rem.set_tooltip_text(t("bt_remove_btn"))
                 b_rem.connect("clicked", lambda _b, m=d["mac"]: self._run_action(lambda: remove_bluetooth_device(m)))
                 btns.append(b_conn)
                 btns.append(b_rem)
@@ -157,13 +158,13 @@ class BluetoothPage(Gtk.ScrolledWindow):
                 self._paired_rows.append(row)
 
         if not found:
-            r = Adw.ActionRow(title=t("bt_none_found"))
+            r = _safe_bt_row(t("bt_none_found"))
             r.set_sensitive(False)
             self._found_grp.add(r)
             self._found_rows.append(r)
         else:
             for d in found[:12]:
-                row = Adw.ActionRow(title=d["name"], subtitle=f"{t('bt_available')} • {d['mac']}")
+                row = _safe_bt_row(d["name"], f"{t('bt_available')} • {d['mac']}")
                 row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon([d["icon"], "bluetooth-symbolic"])))
                 b_pair = Gtk.Button(label=t("bt_pair_btn"))
                 b_pair.add_css_class("pill")

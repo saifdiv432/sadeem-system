@@ -27,7 +27,7 @@ from backends.sound_backend import (
     set_source_volume,
 )
 from i18n import t
-from utils import SignalRegistry, bind_switch_row, build_page_header, gsettings_has_key, open_gsettings
+from utils import SignalRegistry, bind_switch_row, gsettings_has_key, open_gsettings
 
 
 class SoundPage(Gtk.ScrolledWindow):
@@ -45,25 +45,17 @@ class SoundPage(Gtk.ScrolledWindow):
         self._app_rows: list[Gtk.Widget] = []
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(20)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
         clamp.set_child(root)
-
-        root.append(
-            build_page_header(
-                ["audio-speakers-symbolic", "audio-volume-high-symbolic"],
-                t("nav_sound"),
-                t("nav_sound_desc"),
-            )
-        )
 
         snd_gs = open_gsettings("org.gnome.desktop.sound")
         max_vol = 150.0 if (snd_gs is not None and gsettings_has_key(snd_gs, "allow-volume-above-100-percent") and snd_gs.get_boolean("allow-volume-above-100-percent")) else 100.0

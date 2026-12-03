@@ -329,10 +329,22 @@ def collect_hardware_specs() -> dict[str, str]:
 
     disk_str = "-"
     try:
-        st = os.statvfs("/")
-        total_gb = (st.f_blocks * st.f_frsize) / (1000 ** 3)
-        free_gb = (st.f_bavail * st.f_frsize) / (1000 ** 3)
-        disk_str = f"{total_gb:.0f} GB ({free_gb:.0f} GB free)"
+        # On ostree systems `/` is read-only sysroot; `/var` holds the writable host storage
+        chosen = None
+        for probe_path in ("/var", "/sysroot", "/"):
+            if os.path.exists(probe_path):
+                du = shutil.disk_usage(probe_path)
+                if du.total >= 512 * 1000 * 1000:
+                    chosen = du
+                    break
+        if chosen is None:
+            chosen = shutil.disk_usage("/")
+        total_gb = chosen.total / (1000 ** 3)
+        free_gb = chosen.free / (1000 ** 3)
+        if total_gb >= 1000:
+            disk_str = f"{total_gb / 1000:.2f} TB ({free_gb:.0f} GB free)"
+        else:
+            disk_str = f"{total_gb:.0f} GB ({free_gb:.0f} GB free)"
     except Exception:
         pass
 

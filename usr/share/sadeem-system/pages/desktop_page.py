@@ -185,15 +185,6 @@ def build_bar_page(
 ) -> tuple[Adw.PreferencesPage, dict[str, Any]]:
     """Build Sadeem Bar (org.sadeem.bar) preferences page and return (page, widgets_dict)."""
     page = Adw.PreferencesPage()
-    header_group = Adw.PreferencesGroup()
-    header_group.add(
-        build_page_header(
-            ["view-continuous-symbolic", "view-list-symbolic", "preferences-desktop-display-symbolic"],
-            t("bar_banner_title"),
-            t("bar_banner_desc"),
-        )
-    )
-    page.add(header_group)
 
     if settings is None:
         settings = open_sadeem_bar_settings()
@@ -515,11 +506,6 @@ def build_menu_page(
 ) -> Adw.PreferencesPage:
     """Build Sadeem Menu (org.sadeem.menu) preferences page including width & height controls."""
     page = Adw.PreferencesPage()
-    header_group = Adw.PreferencesGroup()
-    header_group.add(
-        build_page_header(["view-app-grid-symbolic", "start-here-symbolic"], t("menu_banner_title"), t("menu_banner_desc"))
-    )
-    page.add(header_group)
 
     if settings is None:
         settings = open_sadeem_menu_settings()
@@ -681,11 +667,6 @@ def build_menu_page(
 def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:
     """Build Windows & Multitasking preferences page."""
     page = Adw.PreferencesPage()
-    header_group = Adw.PreferencesGroup()
-    header_group.add(
-        build_page_header(["preferences-system-windows-symbolic", "view-grid-symbolic"], t("nav_desktop"), t("nav_desktop_desc"))
-    )
-    page.add(header_group)
 
     wm_gs = open_gsettings("org.gnome.desktop.wm.preferences")
     mutter_gs = open_gsettings("org.gnome.mutter")

@@ -119,25 +119,17 @@ class AppearancePage(Gtk.ScrolledWindow):
         self._live_css_provider = live_css_provider
 
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(820)
-        clamp.set_tightening_threshold(560)
+        clamp.set_maximum_size(720)
+        clamp.set_tightening_threshold(520)
         self.set_child(clamp)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         root.set_valign(Gtk.Align.START)
-        root.set_margin_top(20)
-        root.set_margin_bottom(28)
-        root.set_margin_start(20)
-        root.set_margin_end(20)
+        root.set_margin_top(18)
+        root.set_margin_bottom(24)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
         clamp.set_child(root)
-
-        root.append(
-            build_page_header(
-                ["preferences-desktop-appearance-symbolic", "preferences-desktop-theme-symbolic"],
-                t("colors_banner_title"),
-                t("colors_banner_desc"),
-            )
-        )
 
         iface_gs = open_gsettings("org.gnome.desktop.interface")
 
@@ -186,8 +178,8 @@ class AppearancePage(Gtk.ScrolledWindow):
             btn_dark.set_sensitive(False)
             btn_light.set_sensitive(False)
 
-        # 2. Accent Colors + Custom Picker + Live Preview
-        preset_group = Adw.PreferencesGroup(title=t("colors_presets_title"))
+        # 2. Accent Colors + Inline Compact Custom Picker (28-32px circles, zero broken preview box)
+        self.preset_group = Adw.PreferencesGroup(title=t("colors_presets_title"))
         self.restore_btn = Gtk.Button()
         restore_content = Adw.ButtonContent(
             icon_name=safe_icon(["object-rotate-left-symbolic", "view-refresh-symbolic"]),
@@ -196,15 +188,15 @@ class AppearancePage(Gtk.ScrolledWindow):
         self.restore_btn.set_child(restore_content)
         self.restore_btn.add_css_class("flat")
         self.restore_btn.connect("clicked", lambda _b: self.set_color("#7a1c33"))
-        preset_group.set_header_suffix(self.restore_btn)
-        root.append(preset_group)
+        self.preset_group.set_header_suffix(self.restore_btn)
+        root.append(self.preset_group)
 
         preset_row = Adw.ActionRow()
         preset_row.set_activatable(False)
         palette_box = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL,
             spacing=8,
-            homogeneous=True,
+            halign=Gtk.Align.CENTER,
             hexpand=True,
             margin_top=10,
             margin_bottom=10,
@@ -217,8 +209,8 @@ class AppearancePage(Gtk.ScrolledWindow):
             btn.set_tooltip_text(f"{name} ({hex_code})")
             btn.add_css_class("color-circle")
             btn.add_css_class(f"preset-color-{i}")
-            btn.set_size_request(42, 42)
-            btn.set_halign(Gtk.Align.CENTER)
+            btn.set_size_request(30, 30)
+            btn.set_valign(Gtk.Align.CENTER)
 
             icon = Gtk.Image.new_from_icon_name(safe_icon(["object-select-symbolic", "emblem-ok-symbolic"]))
             icon.set_visible(False)
@@ -227,44 +219,22 @@ class AppearancePage(Gtk.ScrolledWindow):
             btn.connect("clicked", lambda _b, h=hex_code: self.set_color(h))
             palette_box.append(btn)
             self.preset_buttons.append((btn, hex_code, icon))
-        preset_row.set_child(palette_box)
-        preset_group.add(preset_row)
 
-        self.custom_row = Adw.ActionRow(
-            title=t("colors_custom_title"),
-            subtitle=t("colors_current", color="#7A1C33"),
-        )
+        sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        sep.set_margin_start(6)
+        sep.set_margin_end(4)
+        palette_box.append(sep)
+
         color_dlg = Gtk.ColorDialog.new()
         color_dlg.set_with_alpha(False)
         self.color_dialog_btn = Gtk.ColorDialogButton.new(color_dlg)
         self.color_dialog_btn.set_valign(Gtk.Align.CENTER)
+        self.color_dialog_btn.set_tooltip_text(t("colors_custom_title"))
         self.color_dialog_btn.connect("notify::rgba", self._on_color_dialog_changed)
-        self.custom_row.add_suffix(self.color_dialog_btn)
-        preset_group.add(self.custom_row)
+        palette_box.append(self.color_dialog_btn)
 
-        preview_row = Adw.ActionRow(
-            title=t("colors_preview_title"),
-            subtitle=t("colors_preview_desc"),
-        )
-        preview_row.set_activatable(False)
-        preview_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        preview_box.set_valign(Gtk.Align.CENTER)
-        pb = Gtk.ProgressBar()
-        pb.set_fraction(0.65)
-        pb.set_valign(Gtk.Align.CENTER)
-        pb.set_size_request(96, -1)
-        sw = Gtk.Switch()
-        sw.set_active(True)
-        sw.set_valign(Gtk.Align.CENTER)
-        pbtn = Gtk.Button(label=t("colors_preview_btn"))
-        pbtn.add_css_class("suggested-action")
-        pbtn.add_css_class("pill")
-        pbtn.set_valign(Gtk.Align.CENTER)
-        preview_box.append(pb)
-        preview_box.append(sw)
-        preview_box.append(pbtn)
-        preview_row.add_suffix(preview_box)
-        preset_group.add(preview_row)
+        preset_row.set_child(palette_box)
+        self.preset_group.add(preset_row)
 
         self.set_color(detect_current_color(), is_init=True)
 
@@ -331,7 +301,6 @@ class AppearancePage(Gtk.ScrolledWindow):
             subtitle=t("lockclock_card_desc"),
         )
         btn_lc = Gtk.Button(label=t("lockclock_open_prefs_btn"))
-        btn_lc.add_css_class("suggested-action")
         btn_lc.add_css_class("pill")
         btn_lc.set_valign(Gtk.Align.CENTER)
 
@@ -357,7 +326,7 @@ class AppearancePage(Gtk.ScrolledWindow):
         pal = compute_color_palette(hex_code)
         hex_norm = pal["hex"]
         self.restore_btn.set_sensitive(hex_norm.lower() != "#7a1c33")
-        self.custom_row.set_subtitle(t("colors_current", color=hex_norm.upper()))
+        self.preset_group.set_description(t("colors_current", color=hex_norm.upper()))
 
         self._color_updating = True
         rgba = Gdk.RGBA()
@@ -388,18 +357,23 @@ class AppearancePage(Gtk.ScrolledWindow):
             btn.add_css_class("flat")
             btn.add_css_class("sadeem-wall-thumb")
             btn.set_tooltip_text(w["name"])
+            frame = Gtk.AspectFrame(xalign=0.5, yalign=0.5, ratio=16.0 / 9.0, obey_child=False)
             pic = Gtk.Picture()
-            pic.set_size_request(156, 94)
+            pic.set_size_request(160, 90)
+            pic.set_can_shrink(True)
             pic.set_content_fit(Gtk.ContentFit.COVER)
-            btn.set_child(pic)
+            frame.set_child(pic)
+            btn.set_child(frame)
             btn.connect("clicked", lambda _b, p=w["path"]: self._apply_wallpaper_path(p))
             self._wall_flow.insert(btn, -1)
 
             def _load_thumb(path: str = w["path"], target: Gtk.Picture = pic) -> None:
                 try:
-                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 280, 170, True)
-                    tex = Gdk.Texture.new_for_pixbuf(pb)
-                    GLib.idle_add(lambda: (target.set_paintable(tex), False)[1])
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 320, 180, False)
+                    ok, buf = pb.save_to_bufferv("png", [], [])
+                    if ok and buf:
+                        tex = Gdk.Texture.new_from_bytes(GLib.Bytes.new(buf))
+                        GLib.idle_add(lambda: (target.set_paintable(tex), False)[1])
                 except Exception:
                     pass
 
