@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:2.0.0}
+Version:        %{?pkg_version}%{!?pkg_version:2.0.1}
 Release:        1
 Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
@@ -46,13 +46,6 @@ install -D -m 0644 usr/share/applications/org.sadeem.System.desktop %{buildroot}
 install -D -m 0644 usr/share/icons/hicolor/scalable/apps/sadeem-system.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/sadeem-system.svg
 ln -sfn sadeem-system.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.sadeem.System.svg
 
-install -D -m 0644 etc/polkit-1/rules.d/49-sadeem-updater.rules %{buildroot}%{_sysconfdir}/polkit-1/rules.d/49-sadeem-updater.rules
-
-install -D -m 0644 usr/lib/systemd/user/sadeem-updater-check.service %{buildroot}%{_prefix}/lib/systemd/user/sadeem-updater-check.service
-install -D -m 0644 usr/lib/systemd/user/sadeem-updater-check.timer %{buildroot}%{_prefix}/lib/systemd/user/sadeem-updater-check.timer
-install -d -m 0755 %{buildroot}%{_prefix}/lib/systemd/user/timers.target.wants
-ln -sfn ../sadeem-updater-check.timer %{buildroot}%{_prefix}/lib/systemd/user/timers.target.wants/sadeem-updater-check.timer
-
 %post
 gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 
@@ -67,12 +60,12 @@ gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 %{_datadir}/icons/hicolor/scalable/apps/sadeem-system.svg
 %{_datadir}/icons/hicolor/scalable/apps/org.sadeem.System.svg
 %{_datadir}/sadeem-system/
-%config(noreplace) %{_sysconfdir}/polkit-1/rules.d/49-sadeem-updater.rules
-%{_prefix}/lib/systemd/user/sadeem-updater-check.service
-%{_prefix}/lib/systemd/user/sadeem-updater-check.timer
-%{_prefix}/lib/systemd/user/timers.target.wants/sadeem-updater-check.timer
 
 %changelog
+* Fri Dec 04 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.0.1-1
+- Remove migrated updater remnants (background_updater.py, sadeem-updater-check systemd units, and 49-sadeem-updater.rules now owned by sadeem-store) to eliminate RPM file conflicts
+- Redirect legacy --check-background invocations to sadeem-store cleanly
+
 * Fri Dec 04 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.0.0-1
 - Reorganize Appearance into Style & Wallpapers and direct Themes, Fonts & Lock Screen tabs without #HEX clutter
 - Split Taskbar & Dock and Sadeem Menu settings into calm segmented tabs using .sadeem-segmented-bar

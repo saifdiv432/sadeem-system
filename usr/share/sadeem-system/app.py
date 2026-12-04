@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 from typing import Any, Callable, Optional
 
@@ -13,7 +15,6 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from backends.background_updater import run_background_update_check
 from backends.theme_backend import PRESET_HEXES
 from i18n import LANG, is_rtl, t
 from pages.apps_page import AppsPage
@@ -618,9 +619,29 @@ class SadeemSettingsApp(Adw.Application):
         return 0
 
 
-def main() -> int:
-    if "--check-background" in sys.argv:
-        return int(run_background_update_check() or 0)
+def redirect_check_background(argv: Optional[list[str]] = None) -> int:
+    """Delegate legacy --check-background invocations to sadeem-store, or exit quietly."""
+    store_bin = "/usr/bin/sadeem-store" if os.path.isfile("/usr/bin/sadeem-store") else shutil.which("sadeem-store")
+    if store_bin:
+        try:
+            res = subprocess.run(
+                [store_bin, "--check-background"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=120,
+            )
+            return int(res.returncode)
+        except Exception:
+            return 0
+    return 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = list(argv if argv is not None else sys.argv)
+    if "--check-background" in args or "--background-update-check" in args:
+        return redirect_check_background(args)
     GLib.set_prgname(APP_ID)
     app = SadeemSettingsApp()
-    return app.run(sys.argv)
+    return app.run(args)

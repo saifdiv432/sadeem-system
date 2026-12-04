@@ -47,13 +47,6 @@ from backends.autostart_backend import (  # noqa: E402
     remove_user_autostart,
     set_autostart_enabled,
 )
-from backends.background_updater import (  # noqa: E402
-    is_transient_network_error,
-    run_background_update_check,
-    run_command_with_network_retry,
-    send_desktop_notification,
-    wait_for_network_recovery,
-)
 from backends.bluetooth_backend import (  # noqa: E402
     classify_bluetooth_device_type,
     parse_bluetoothctl_devices,
@@ -146,7 +139,6 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             "usr/share/sadeem-system/backends/locale_backend.py",
             "usr/share/sadeem-system/backends/users_backend.py",
             "usr/share/sadeem-system/backends/system_backend.py",
-            "usr/share/sadeem-system/backends/background_updater.py",
             "usr/share/sadeem-system/pages/__init__.py",
             "usr/share/sadeem-system/pages/network_page.py",
             "usr/share/sadeem-system/pages/bluetooth_page.py",
@@ -189,16 +181,14 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
         self.assertEqual(len(ALL_SIDEBAR_TABS), 15)
 
     def test_polkit_rule_desktop_and_spec_preserved(self):
-        polkit_path = os.path.join(REPO_ROOT, "etc/polkit-1/rules.d/49-sadeem-updater.rules")
-        with open(polkit_path, "r", encoding="utf-8") as f:
-            polkit = f.read()
-        self.assertNotIn("org.freedesktop.policykit.exec", polkit)
-        for action in (
-            "org.projectatomic.rpmostree1.upgrade",
-            "org.projectatomic.rpmostree1.cleanup",
-            "org.projectatomic.rpmostree1.cancel",
+        # Migrated updater/polkit files must be absent from sadeem-system (owned by sadeem-store)
+        for removed_rel in (
+            "etc/polkit-1/rules.d/49-sadeem-updater.rules",
+            "usr/lib/systemd/user/sadeem-updater-check.service",
+            "usr/lib/systemd/user/sadeem-updater-check.timer",
+            "usr/share/sadeem-system/backends/background_updater.py",
         ):
-            self.assertIn(action, polkit)
+            self.assertFalse(os.path.exists(os.path.join(REPO_ROOT, removed_rel)), f"Legacy updater file still present: {removed_rel}")
 
         desktop_path = os.path.join(REPO_ROOT, "usr/share/applications/org.sadeem.System.desktop")
         with open(desktop_path, "r", encoding="utf-8") as f:
@@ -214,7 +204,9 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             spec = f.read()
         self.assertIn("Name:           sadeem-system", spec)
         self.assertIn("usr/share/sadeem-system/*", spec)
-        self.assertIn("49-sadeem-updater.rules", spec)
+        self.assertNotIn("install -D -m 0644 etc/polkit-1/rules.d/49-sadeem-updater.rules", spec)
+        self.assertNotIn("sadeem-updater-check.timer", spec)
+        self.assertIn("2.0.1", spec)
         self.assertIn("%license LICENSE", spec)
 
     def test_py_compile_and_no_shell_injection(self):
@@ -403,30 +395,19 @@ class TestCLII18nAndBackends(unittest.TestCase):
         self.assertEqual(format_button_layout(True, True, "right"), ":minimize,maximize,close")
         self.assertEqual(format_button_layout(True, False, "left"), "close,minimize:")
 
-    def test_network_retry_and_background_updater(self):
-        self.assertTrue(is_transient_network_error("TLS handshake timeout"))
-        self.assertFalse(is_transient_network_error("error: No space left on device"))
-        code, out = run_command_with_network_retry(
-            lambda a: (0, "ok") if a > 0 else (1, "unexpected EOF"),
-            lambda: False,
-            wait_fn=lambda _d: True,
-            backoff_schedule=(0.0,),
-        )
-        self.assertEqual((code, out), (0, "ok"))
+    def test_check_background_redirects_to_sadeem_store_or_exits_quietly(self):
+        from app import redirect_check_background
 
-        with mock.patch("backends.background_updater.load_updater_config", return_value={"policy": "manual"}):
-            self.assertEqual(run_background_update_check(), 0)
+        with mock.patch("app.os.path.isfile", return_value=True), \
+             mock.patch("app.subprocess.run") as srun:
+            srun.return_value = subprocess.CompletedProcess([], 0)
+            self.assertEqual(redirect_check_background(["sadeem-system", "--check-background"]), 0)
+            srun.assert_called_once()
+            self.assertEqual(srun.call_args[0][0], ["/usr/bin/sadeem-store", "--check-background"])
 
-        ev = threading.Event()
-        ev.set()
-        self.assertFalse(wait_for_network_recovery(ev.is_set, probe_fn=lambda: True, backoff_sec=0.0))
-
-        with mock.patch("backends.background_updater.shutil.which", return_value="/usr/bin/notify-send"), \
-             mock.patch("backends.background_updater.subprocess.Popen") as pm, \
-             mock.patch("backends.background_updater.threading.Thread"):
-            pm.return_value.communicate.return_value = ("", "")
-            send_desktop_notification("Hi", "Body")
-            pm.assert_called_once()
+        with mock.patch("app.os.path.isfile", return_value=False), \
+             mock.patch("app.shutil.which", return_value=None):
+            self.assertEqual(redirect_check_background(["sadeem-system", "--check-background"]), 0)
 
     def test_phase2_connectivity_and_hardware_backends(self):
         # Network backend parsers + DNS preset command
