@@ -128,18 +128,19 @@ def _build_base_css() -> str:
         border-color: alpha(currentColor, 0.45);
     }
     .sadeem-visual-card {
-        border-radius: 12px;
-        padding: 10px 12px;
-        border: 1.5px solid alpha(currentColor, 0.16);
-        background-color: alpha(currentColor, 0.03);
-        transition: all 140ms ease;
+        border-radius: 10px;
+        padding: 8px 10px;
+        border: 1px solid alpha(currentColor, 0.10);
+        background-color: alpha(currentColor, 0.04);
+        transition: background-color 140ms ease, border-color 140ms ease;
     }
     .sadeem-visual-card:hover {
-        border-color: alpha(currentColor, 0.34);
+        background-color: alpha(currentColor, 0.08);
+        border-color: alpha(currentColor, 0.24);
     }
     .sadeem-visual-card.selected {
-        border: 2px solid #7a1c33;
-        background-color: rgba(122, 28, 51, 0.11);
+        border: 1.5px solid alpha(currentColor, 0.48);
+        background-color: alpha(currentColor, 0.13);
     }
     .sadeem-battery-bar trough {
         min-height: 10px;
@@ -363,10 +364,10 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
             return
         sm = Adw.StyleManager.get_default()
         is_dark = bool(sm.get_dark()) if sm is not None else False
-        border_col = "#e04f70" if is_dark else "#7a1c33"
-        bg_col = "rgba(224, 79, 112, 0.14)" if is_dark else "rgba(122, 28, 51, 0.11)"
+        border_col = "rgba(255, 255, 255, 0.44)" if is_dark else "rgba(0, 0, 0, 0.40)"
+        bg_col = "rgba(255, 255, 255, 0.12)" if is_dark else "rgba(0, 0, 0, 0.08)"
         self._live_css_provider.load_from_string(
-            f".sadeem-visual-card.selected {{ border: 2px solid {border_col}; background-color: {bg_col}; }}"
+            f".sadeem-visual-card.selected {{ border: 1.5px solid {border_col}; background-color: {bg_col}; }}"
         )
 
     def _on_close_request(self, *_args: Any) -> bool:

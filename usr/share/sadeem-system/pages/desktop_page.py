@@ -120,8 +120,6 @@ def _build_visual_card_group(
 ) -> tuple[Adw.PreferencesGroup, dict[str, Gtk.Button]]:
     """Build a Libadwaita PreferencesGroup containing animated SVG choice cards bound to a GSettings string key."""
     grp = Adw.PreferencesGroup(title=title, description=description)
-    row = Adw.ActionRow()
-    row.set_activatable(False)
 
     flow = Gtk.FlowBox()
     flow.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -169,8 +167,7 @@ def _build_visual_card_group(
         buttons[val] = btn
         flow.append(btn)
 
-    row.set_child(flow)
-    grp.add(row)
+    grp.add(flow)
     _sync_selected()
     if has_key:
         signals.connect(settings, f"changed::{key}", _sync_selected)
@@ -659,10 +656,10 @@ def build_menu_page(
             ("compact", "menu_layout_compact", "menu_layout_compact"),
             ("fullscreen", "menu_layout_fullscreen", "menu_layout_fullscreen"),
         ),
-        max_cols=3,
-        min_cols=2,
-        width=148,
-        height=84,
+        max_cols=5,
+        min_cols=3,
+        width=112,
+        height=64,
         syncing=syncing,
         signals=signals,
     )
