@@ -704,6 +704,7 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
             schema = schema_src.lookup("org.sadeem.menu", False)
             schema_keys = set(schema.list_keys())
             self.assertTrue(set(SADEEM_MENU_BOUND_KEYS).issubset(schema_keys))
+            self.assertIn("menu-layout", SADEEM_MENU_BOUND_KEYS)
             self.assertIn("menu-width", SADEEM_MENU_BOUND_KEYS)
             self.assertIn("menu-height", SADEEM_MENU_BOUND_KEYS)
 
@@ -787,11 +788,77 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                 self.assertTrue(w["corner-radius-custom-row"].get_visible())
                 w["layout-mode"].set_selected(2)
                 self.assertFalse(w["position"].get_sensitive())
+                # hide-corner-mode binding check
+                self.assertIn("hide-corner-mode", w)
+                self.assertEqual(gs.get_string("hide-corner-mode"), "none")
+                w["hide-corner-mode"].set_selected(1)
+                self.assertEqual(gs.get_string("hide-corner-mode"), "clock")
+                w["hide-corner-mode"].set_selected(2)
+                self.assertEqual(gs.get_string("hide-corner-mode"), "system-island")
                 w["reset-btn"].emit("clicked")
                 self.assertEqual(gs.get_string("layout-mode"), "islands")
+                self.assertEqual(gs.get_string("hide-corner-mode"), "none")
             finally:
                 win._signals.cleanup()
                 win.destroy()
+
+    def test_v210_menu_layout_and_bar_corner_mode_bindings_and_i18n(self):
+        from i18n import TRANSLATIONS
+        from pages.desktop_page import build_menu_page
+        from utils import SignalRegistry
+
+        ten_langs = ("en", "ar", "fr", "es", "de", "tr", "ru", "pt", "it", "zh")
+        new_keys = (
+            "bar_corner_mode_title",
+            "bar_corner_mode_desc",
+            "bar_corner_none",
+            "bar_corner_clock",
+            "bar_corner_system",
+            "menu_layout_title",
+            "menu_layout_desc",
+            "menu_layout_board",
+            "menu_layout_grid",
+            "menu_layout_classic",
+            "menu_layout_compact",
+            "menu_layout_fullscreen",
+        )
+        for lang_code in ten_langs:
+            tr = TRANSLATIONS[lang_code]
+            for k in new_keys:
+                self.assertTrue(isinstance(tr.get(k), str) and tr[k].strip(), f"Missing {k} in {lang_code}")
+                if lang_code != "en" and k not in ("menu_layout_classic",):
+                    self.assertNotEqual(tr[k], TRANSLATIONS["en"][k], f"{lang_code}.{k} left untranslated")
+
+        self.assertEqual(TRANSLATIONS["ar"]["bar_corner_none"], "إخفاء الكل")
+        self.assertEqual(TRANSLATIONS["ar"]["bar_corner_clock"], "إبقاء الساعة والتاريخ بالزاوية")
+        self.assertEqual(TRANSLATIONS["ar"]["bar_corner_system"], "إبقاء جزيرة النظام كاملة بالزاوية")
+        self.assertEqual(TRANSLATIONS["ar"]["menu_layout_board"], "لوحة سديم")
+        self.assertEqual(TRANSLATIONS["ar"]["menu_layout_grid"], "الشبكة الشاملة")
+        self.assertEqual(TRANSLATIONS["ar"]["menu_layout_classic"], "الكلاسيكي (Zorin)")
+        self.assertEqual(TRANSLATIONS["ar"]["menu_layout_compact"], "المدمج العصري")
+        self.assertEqual(TRANSLATIONS["ar"]["menu_layout_fullscreen"], "شاشة كاملة")
+
+        if _has_display():
+            Adw.init()
+            with tempfile.TemporaryDirectory(prefix="sadeem_menu_ui_") as tmp:
+                shutil.copyfile(MENU_FIXTURE_SCHEMA, os.path.join(tmp, "org.sadeem.menu.gschema.xml"))
+                comp = subprocess.run(["glib-compile-schemas", "--strict", tmp], capture_output=True, text=True)
+                self.assertEqual(comp.returncode, 0, comp.stderr)
+                src = Gio.SettingsSchemaSource.new_from_directory(tmp, Gio.SettingsSchemaSource.get_default(), False)
+                schema = src.lookup("org.sadeem.menu", True)
+                menu_gs = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), None)
+                sig = SignalRegistry()
+                try:
+                    menu_root = build_menu_page(menu_gs, signals=sig)
+                    stack = menu_root.get_last_child()
+                    app_page = stack.get_child_by_name("appearance")
+                    self.assertIsNotNone(app_page)
+                    menu_gs.set_string("menu-layout", "classic")
+                    self.assertEqual(menu_gs.get_string("menu-layout"), "classic")
+                    menu_gs.set_string("menu-layout", "fullscreen")
+                    self.assertEqual(menu_gs.get_string("menu-layout"), "fullscreen")
+                finally:
+                    sig.cleanup()
 
     def test_v2_polish_autostart_lsblk_recovery_labels(self):
         from backends.autostart_backend import is_system_autostart_agent

@@ -8,6 +8,19 @@
       <description>Target number of side-by-side 6-unit group columns on the Windows 10 style tile board (1..4), automatically clamped to screen width.</description>
     </key>
 
+    <key name="menu-layout" type="s">
+      <choices>
+        <choice value="board"/>
+        <choice value="grid"/>
+        <choice value="classic"/>
+        <choice value="compact"/>
+        <choice value="fullscreen"/>
+      </choices>
+      <default>'board'</default>
+      <summary>Menu layout style</summary>
+      <description>Switches Sadeem Menu between board, grid, classic, compact, and fullscreen Launchpad layouts.</description>
+    </key>
+
     <key name="menu-width" type="i">
       <default>1140</default>
       <range min="440" max="1800"/>

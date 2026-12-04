@@ -352,6 +352,15 @@ def build_bar_page(
     grp_behavior.add(vis_row)
     widgets["visibility-mode"] = vis_row
 
+    corner_row = Adw.ComboRow(
+        title=t("bar_corner_mode_title"),
+        subtitle=t("bar_corner_mode_desc"),
+        model=Gtk.StringList.new([t("bar_corner_none"), t("bar_corner_clock"), t("bar_corner_system")]),
+    )
+    bind_string_combo_row(settings, "hide-corner-mode", corner_row, ("none", "clock", "system-island"), syncing=syncing, signals=signals)
+    grp_behavior.add(corner_row)
+    widgets["hide-corner-mode"] = corner_row
+
     dyn_op_row = Adw.SwitchRow(title=t("bar_dyn_op_title"), subtitle=t("bar_dyn_op_desc"))
     bind_switch_row(settings, "dynamic-opacity", dyn_op_row, syncing=syncing, signals=signals)
     grp_behavior.add(dyn_op_row)
@@ -556,6 +565,27 @@ def build_menu_page(
     grp_app = Adw.PreferencesGroup(title=t("menu_grp_appearance"))
     app_page.add(grp_app)
 
+    menu_layout_row = Adw.ComboRow(
+        title=t("menu_layout_title"),
+        subtitle=t("menu_layout_desc"),
+        model=Gtk.StringList.new([
+            t("menu_layout_board"),
+            t("menu_layout_grid"),
+            t("menu_layout_classic"),
+            t("menu_layout_compact"),
+            t("menu_layout_fullscreen"),
+        ]),
+    )
+    bind_string_combo_row(
+        settings,
+        "menu-layout",
+        menu_layout_row,
+        ("board", "grid", "classic", "compact", "fullscreen"),
+        syncing=syncing,
+        signals=signals,
+    )
+    grp_app.add(menu_layout_row)
+
     width_adj = Gtk.Adjustment(value=1140, lower=440, upper=1800, step_increment=20, page_increment=100)
     width_row = Adw.SpinRow(title=t("menu_width_title"), subtitle=t("menu_width_desc"), adjustment=width_adj, climb_rate=10, digits=0)
     bind_spin_row(settings, "menu-width", width_row, 440, 1800, syncing=syncing, signals=signals)
@@ -587,8 +617,9 @@ def build_menu_page(
     btn_reset_app.add_css_class("pill")
 
     def _do_reset_app() -> None:
-        for k in ("menu-width", "menu-height", "icon-size-level", "menu-opacity"):
-            settings.reset(k)
+        for k in ("menu-layout", "menu-width", "menu-height", "icon-size-level", "menu-opacity"):
+            if gsettings_has_key(settings, k):
+                settings.reset(k)
         if on_toast:
             on_toast(t("menu_reset_appearance_toast"))
 

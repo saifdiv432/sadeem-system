@@ -28,6 +28,7 @@ SADEEM_MENU_SCHEMA_ID = "org.sadeem.menu"
 SADEEM_BAR_SCHEMA_ID = "org.sadeem.bar"
 
 SADEEM_MENU_BOUND_KEYS = (
+    "menu-layout",
     "menu-width",
     "menu-height",
     "icon-size-level",
@@ -58,6 +59,7 @@ SADEEM_BAR_RESET_KEYS = (
     "show-trash",
     "show-desktop",
     "visibility-mode",
+    "hide-corner-mode",
     "click-action",
     "middle-click-action",
     "scroll-action",

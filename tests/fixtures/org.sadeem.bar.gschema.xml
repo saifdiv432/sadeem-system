@@ -110,6 +110,17 @@
       <description>Reserved for Phase 2 visibility behavior (always, autohide, dodge-maximized, dodge-active).</description>
     </key>
 
+    <key name="hide-corner-mode" type="s">
+      <choices>
+        <choice value="none"/>
+        <choice value="clock"/>
+        <choice value="system-island"/>
+      </choices>
+      <default>'none'</default>
+      <summary>Corner peek mode when bar hides</summary>
+      <description>Keeps a compact date/clock capsule or the system island visible in the far corner when the bar hides.</description>
+    </key>
+
     <key name="click-action" type="s">
       <choices>
         <choice value="cycle-or-minimize"/>
