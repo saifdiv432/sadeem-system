@@ -556,8 +556,8 @@ class TestCLII18nAndBackends(unittest.TestCase):
             self.assertIn("id", inst[0])
             self.assertIn("name", inst[0])
 
-        # All 13 SVG vector illustrations render cleanly with phase animation
-        self.assertEqual(len(_RENDERERS), 13)
+        # All 21 SVG vector illustrations render cleanly with phase animation
+        self.assertEqual(len(_RENDERERS), 21)
         for key in _RENDERERS:
             svg_idle = render_illustration_svg(key, phase=0.0, dark=True, accent="#7a1c33")
             svg_hover = render_illustration_svg(key, phase=0.5, dark=False, accent="#135d66")
@@ -788,22 +788,30 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                 self.assertTrue(w["corner-radius-custom-row"].get_visible())
                 w["layout-mode"].set_selected(2)
                 self.assertFalse(w["position"].get_sensitive())
-                # hide-corner-mode binding check
+                # hide-corner-mode visual cards binding check
                 self.assertIn("hide-corner-mode", w)
+                corner_cards = w["hide-corner-mode"]
+                self.assertEqual(set(corner_cards.keys()), {"none", "clock", "system-island"})
                 self.assertEqual(gs.get_string("hide-corner-mode"), "none")
-                w["hide-corner-mode"].set_selected(1)
+                self.assertTrue(corner_cards["none"].has_css_class("selected"))
+                corner_cards["clock"].emit("clicked")
                 self.assertEqual(gs.get_string("hide-corner-mode"), "clock")
-                w["hide-corner-mode"].set_selected(2)
+                self.assertTrue(corner_cards["clock"].has_css_class("selected"))
+                self.assertFalse(corner_cards["none"].has_css_class("selected"))
+                corner_cards["system-island"].emit("clicked")
                 self.assertEqual(gs.get_string("hide-corner-mode"), "system-island")
+                self.assertTrue(corner_cards["system-island"].has_css_class("selected"))
                 w["reset-btn"].emit("clicked")
                 self.assertEqual(gs.get_string("layout-mode"), "islands")
                 self.assertEqual(gs.get_string("hide-corner-mode"), "none")
+                self.assertTrue(corner_cards["none"].has_css_class("selected"))
             finally:
                 win._signals.cleanup()
                 win.destroy()
 
     def test_v210_menu_layout_and_bar_corner_mode_bindings_and_i18n(self):
         from i18n import TRANSLATIONS
+        from illustrations import render_illustration_svg
         from pages.desktop_page import build_menu_page
         from utils import SignalRegistry
 
@@ -824,9 +832,12 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
         )
         for lang_code in ten_langs:
             tr = TRANSLATIONS[lang_code]
+            for val in tr.values():
+                if isinstance(val, str):
+                    self.assertNotIn("zorin", val.lower(), f"Unexpected 'zorin' text in {lang_code}")
             for k in new_keys:
                 self.assertTrue(isinstance(tr.get(k), str) and tr[k].strip(), f"Missing {k} in {lang_code}")
-                if lang_code != "en" and k not in ("menu_layout_classic",):
+                if lang_code != "en":
                     self.assertNotEqual(tr[k], TRANSLATIONS["en"][k], f"{lang_code}.{k} left untranslated")
 
         self.assertEqual(TRANSLATIONS["ar"]["bar_corner_none"], "إخفاء الكل")
@@ -834,9 +845,26 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
         self.assertEqual(TRANSLATIONS["ar"]["bar_corner_system"], "إبقاء جزيرة النظام كاملة بالزاوية")
         self.assertEqual(TRANSLATIONS["ar"]["menu_layout_board"], "لوحة سديم")
         self.assertEqual(TRANSLATIONS["ar"]["menu_layout_grid"], "الشبكة الشاملة")
-        self.assertEqual(TRANSLATIONS["ar"]["menu_layout_classic"], "الكلاسيكي (Zorin)")
+        self.assertEqual(TRANSLATIONS["ar"]["menu_layout_classic"], "الكلاسيكي")
         self.assertEqual(TRANSLATIONS["ar"]["menu_layout_compact"], "المدمج العصري")
         self.assertEqual(TRANSLATIONS["ar"]["menu_layout_fullscreen"], "شاشة كاملة")
+
+        # Validate SVG illustration renderers across LTR/RTL and light/dark
+        for svg_kind in (
+            "menu_layout_board",
+            "menu_layout_grid",
+            "menu_layout_classic",
+            "menu_layout_compact",
+            "menu_layout_fullscreen",
+            "bar_corner_none",
+            "bar_corner_clock",
+            "bar_corner_system",
+        ):
+            for rtl_flag in (False, True):
+                for dark_flag in (False, True):
+                    svg_str = render_illustration_svg(svg_kind, phase=0.4, dark=dark_flag, rtl=rtl_flag)
+                    self.assertTrue(svg_str.startswith("<svg "), f"Invalid SVG for {svg_kind}")
+                    self.assertIn("</svg>", svg_str)
 
         if _has_display():
             Adw.init()
@@ -853,10 +881,18 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                     stack = menu_root.get_last_child()
                     app_page = stack.get_child_by_name("appearance")
                     self.assertIsNotNone(app_page)
-                    menu_gs.set_string("menu-layout", "classic")
+                    menu_cards = menu_root._menu_widgets["menu-layout"]
+                    self.assertEqual(
+                        set(menu_cards.keys()),
+                        {"board", "grid", "classic", "compact", "fullscreen"},
+                    )
+                    menu_cards["classic"].emit("clicked")
                     self.assertEqual(menu_gs.get_string("menu-layout"), "classic")
-                    menu_gs.set_string("menu-layout", "fullscreen")
+                    self.assertTrue(menu_cards["classic"].has_css_class("selected"))
+                    menu_cards["fullscreen"].emit("clicked")
                     self.assertEqual(menu_gs.get_string("menu-layout"), "fullscreen")
+                    self.assertTrue(menu_cards["fullscreen"].has_css_class("selected"))
+                    self.assertFalse(menu_cards["classic"].has_css_class("selected"))
                 finally:
                     sig.cleanup()
 

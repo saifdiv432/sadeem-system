@@ -138,8 +138,8 @@ def _build_base_css() -> str:
         border-color: alpha(currentColor, 0.34);
     }
     .sadeem-visual-card.selected {
-        border: 2px solid alpha(currentColor, 0.50);
-        background-color: alpha(currentColor, 0.09);
+        border: 2px solid #7a1c33;
+        background-color: rgba(122, 28, 51, 0.11);
     }
     .sadeem-battery-bar trough {
         min-height: 10px;
@@ -352,6 +352,21 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
             display,
             self._live_css_provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 200,
+        )
+        sm = Adw.StyleManager.get_default()
+        if sm is not None:
+            self._signals.connect(sm, "notify::dark", lambda *_a: self._refresh_theme_css())
+        self._refresh_theme_css()
+
+    def _refresh_theme_css(self) -> None:
+        if self._live_css_provider is None:
+            return
+        sm = Adw.StyleManager.get_default()
+        is_dark = bool(sm.get_dark()) if sm is not None else False
+        border_col = "#e04f70" if is_dark else "#7a1c33"
+        bg_col = "rgba(224, 79, 112, 0.14)" if is_dark else "rgba(122, 28, 51, 0.11)"
+        self._live_css_provider.load_from_string(
+            f".sadeem-visual-card.selected {{ border: 2px solid {border_col}; background-color: {bg_col}; }}"
         )
 
     def _on_close_request(self, *_args: Any) -> bool:

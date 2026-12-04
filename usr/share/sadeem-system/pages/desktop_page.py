@@ -104,6 +104,80 @@ def _make_scale_row(
     return row, scale, lbl
 
 
+def _build_visual_card_group(
+    settings: Any,
+    key: str,
+    title: str,
+    description: str,
+    options: tuple[tuple[str, str, str], ...],
+    *,
+    max_cols: int = 3,
+    min_cols: int = 2,
+    width: int = 148,
+    height: int = 84,
+    syncing: set[str],
+    signals: SignalRegistry,
+) -> tuple[Adw.PreferencesGroup, dict[str, Gtk.Button]]:
+    """Build a Libadwaita PreferencesGroup containing animated SVG choice cards bound to a GSettings string key."""
+    grp = Adw.PreferencesGroup(title=title, description=description)
+    row = Adw.ActionRow()
+    row.set_activatable(False)
+
+    flow = Gtk.FlowBox()
+    flow.set_selection_mode(Gtk.SelectionMode.NONE)
+    flow.set_homogeneous(True)
+    flow.set_row_spacing(10)
+    flow.set_column_spacing(10)
+    flow.set_min_children_per_line(min(len(options), min_cols))
+    flow.set_max_children_per_line(max_cols)
+    flow.set_margin_top(6)
+    flow.set_margin_bottom(6)
+
+    buttons: dict[str, Gtk.Button] = {}
+    has_key = gsettings_has_key(settings, key) if settings is not None else False
+
+    def _sync_selected(*_args: Any) -> None:
+        current = str(settings.get_string(key) or "") if has_key else ""
+        if current not in buttons and options:
+            current = options[0][0]
+        for val, btn in buttons.items():
+            if val == current:
+                btn.add_css_class("selected")
+            else:
+                btn.remove_css_class("selected")
+
+    def _select_value(val: str) -> None:
+        if not has_key or key in syncing:
+            return
+        syncing.add(key)
+        try:
+            if str(settings.get_string(key) or "") != val:
+                settings.set_string(key, val)
+        finally:
+            syncing.discard(key)
+        _sync_selected()
+
+    for val, svg_kind, label_key in options:
+        btn, _pic = build_visual_option_button(
+            svg_kind,
+            t(label_key),
+            lambda v=val: _select_value(v),
+            width=width,
+            height=height,
+        )
+        btn.set_sensitive(has_key)
+        buttons[val] = btn
+        flow.append(btn)
+
+    row.set_child(flow)
+    grp.add(row)
+    _sync_selected()
+    if has_key:
+        signals.connect(settings, f"changed::{key}", _sync_selected)
+
+    return grp, buttons
+
+
 def _bind_numeric_scale(
     settings: Gio.Settings,
     key: str,
@@ -352,15 +426,6 @@ def build_bar_page(
     grp_behavior.add(vis_row)
     widgets["visibility-mode"] = vis_row
 
-    corner_row = Adw.ComboRow(
-        title=t("bar_corner_mode_title"),
-        subtitle=t("bar_corner_mode_desc"),
-        model=Gtk.StringList.new([t("bar_corner_none"), t("bar_corner_clock"), t("bar_corner_system")]),
-    )
-    bind_string_combo_row(settings, "hide-corner-mode", corner_row, ("none", "clock", "system-island"), syncing=syncing, signals=signals)
-    grp_behavior.add(corner_row)
-    widgets["hide-corner-mode"] = corner_row
-
     dyn_op_row = Adw.SwitchRow(title=t("bar_dyn_op_title"), subtitle=t("bar_dyn_op_desc"))
     bind_switch_row(settings, "dynamic-opacity", dyn_op_row, syncing=syncing, signals=signals)
     grp_behavior.add(dyn_op_row)
@@ -403,6 +468,26 @@ def build_bar_page(
     bind_switch_row(settings, "isolate-workspaces", isolate_row, syncing=syncing, signals=signals)
     grp_behavior.add(isolate_row)
     widgets["isolate-workspaces"] = isolate_row
+
+    grp_corner, corner_buttons = _build_visual_card_group(
+        settings,
+        "hide-corner-mode",
+        t("bar_corner_mode_title"),
+        t("bar_corner_mode_desc"),
+        (
+            ("none", "bar_corner_none", "bar_corner_none"),
+            ("clock", "bar_corner_clock", "bar_corner_clock"),
+            ("system-island", "bar_corner_system", "bar_corner_system"),
+        ),
+        max_cols=3,
+        min_cols=3,
+        width=144,
+        height=82,
+        syncing=syncing,
+        signals=signals,
+    )
+    behavior_page.add(grp_corner)
+    widgets["hide-corner-mode"] = corner_buttons
 
     # 5. Window Previews & Multi-Monitor
     grp_previews_mon = Adw.PreferencesGroup(title=t("bar_grp_previews_mon"))
@@ -562,29 +647,29 @@ def build_menu_page(
     content_page = Adw.PreferencesPage()
 
     # Tab 1: Dimensions & Appearance
-    grp_app = Adw.PreferencesGroup(title=t("menu_grp_appearance"))
-    app_page.add(grp_app)
-
-    menu_layout_row = Adw.ComboRow(
-        title=t("menu_layout_title"),
-        subtitle=t("menu_layout_desc"),
-        model=Gtk.StringList.new([
-            t("menu_layout_board"),
-            t("menu_layout_grid"),
-            t("menu_layout_classic"),
-            t("menu_layout_compact"),
-            t("menu_layout_fullscreen"),
-        ]),
-    )
-    bind_string_combo_row(
+    grp_layout, layout_buttons = _build_visual_card_group(
         settings,
         "menu-layout",
-        menu_layout_row,
-        ("board", "grid", "classic", "compact", "fullscreen"),
+        t("menu_layout_title"),
+        t("menu_layout_desc"),
+        (
+            ("board", "menu_layout_board", "menu_layout_board"),
+            ("grid", "menu_layout_grid", "menu_layout_grid"),
+            ("classic", "menu_layout_classic", "menu_layout_classic"),
+            ("compact", "menu_layout_compact", "menu_layout_compact"),
+            ("fullscreen", "menu_layout_fullscreen", "menu_layout_fullscreen"),
+        ),
+        max_cols=3,
+        min_cols=2,
+        width=148,
+        height=84,
         syncing=syncing,
         signals=signals,
     )
-    grp_app.add(menu_layout_row)
+    app_page.add(grp_layout)
+
+    grp_app = Adw.PreferencesGroup(title=t("menu_grp_appearance"))
+    app_page.add(grp_app)
 
     width_adj = Gtk.Adjustment(value=1140, lower=440, upper=1800, step_increment=20, page_increment=100)
     width_row = Adw.SpinRow(title=t("menu_width_title"), subtitle=t("menu_width_desc"), adjustment=width_adj, climb_rate=10, digits=0)
@@ -727,10 +812,12 @@ def build_menu_page(
     reset_lay_row.add_suffix(btn_reset_lay)
     grp_reset_lay.add(reset_lay_row)
 
-    return _wrap_segmented_tabs([
+    outer = _wrap_segmented_tabs([
         ("appearance", t("menu_tab_appearance"), safe_icon(["view-app-grid-symbolic", "preferences-desktop-appearance-symbolic"]), app_page),
         ("content", t("menu_tab_content"), safe_icon(["view-list-symbolic", "preferences-desktop-keyboard-shortcuts-symbolic"]), content_page),
     ])
+    outer._menu_widgets = {"menu-layout": layout_buttons}  # type: ignore[attr-defined]
+    return outer
 
 
 def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:

@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:2.1.0}
+Version:        %{?pkg_version}%{!?pkg_version:2.1.1}
 Release:        1
 Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
@@ -62,6 +62,10 @@ gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 %{_datadir}/sadeem-system/
 
 %changelog
+* Fri Dec 04 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.1.1-1
+- Replace hide-corner-mode and menu-layout ComboRows with interactive animated SVG visual cards in Taskbar & Menu pages (RTL/LTR aware)
+- Remove legacy Zorin label from menu_layout_classic across all 10 languages and highlight selected visual card with burgundy accent border
+
 * Fri Dec 04 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.1.0-1
 - Add hide-corner-mode ComboRow ('none', 'clock', 'system-island') to Taskbar & Dock behavior tab
 - Add menu-layout ComboRow ('board', 'grid', 'classic', 'compact', 'fullscreen') to Sadeem Menu appearance tab with full 10-language translations

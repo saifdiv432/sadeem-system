@@ -289,6 +289,225 @@ def _svg_touchpad(phase: float, dark: bool, acc: str, variant: str) -> str:
     return _svg_wrap(inner, dark=dark)
 
 
+def _svg_menu_layout(phase: float, dark: bool, acc: str, variant: str, *, rtl: bool = False) -> str:
+    t = _ease_wave(phase)
+    bg = "#191b24" if dark else "#ebedf4"
+    panel = "#252836" if dark else "#ffffff"
+    sub = "#2f3344" if dark else "#f1f3f9"
+    stroke = "rgba(255,255,255,0.14)" if dark else "rgba(20,24,36,0.13)"
+    muted = "rgba(255,255,255,0.20)" if dark else "rgba(30,34,48,0.15)"
+    fg_soft = "rgba(255,255,255,0.55)" if dark else "rgba(30,34,48,0.45)"
+
+    icon_palette = (acc, "#3584e4", "#2ec27e", "#e5a50a", "#9141ac", "#ff7800")
+
+    if variant == "fullscreen":
+        lift = -1.5 * t
+        tiles = []
+        idx = 0
+        for row in range(3):
+            for col in range(6):
+                ix = 22 + col * 24
+                iy = 29 + row * 22 + lift * (0.4 if row == 0 else 0.2)
+                c = icon_palette[idx % len(icon_palette)]
+                op = 0.88 if idx % 6 != 0 else (0.85 + 0.15 * t)
+                tiles.append(f'<rect x="{ix}" y="{iy:.1f}" width="14" height="14" rx="4" fill="{c}" fill-opacity="{op:.2f}"/>')
+                idx += 1
+        inner = f"""
+        <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" fill-opacity="0.96" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="52" y="11" width="76" height="9" rx="4.5" fill="{panel}" stroke="{stroke}" stroke-width="1"/>
+        <rect x="62" y="14.5" width="28" height="2.2" rx="1.1" fill="{acc}"/>
+        {"".join(tiles)}
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    # Miniature taskbar/dock cue at bottom for windowed menu layouts
+    dock_bar = f"""
+    <rect x="56" y="89" width="68" height="7" rx="3.5" fill="{panel}" fill-opacity="0.92" stroke="{stroke}" stroke-width="0.9"/>
+    <circle cx="64" cy="92.5" r="2.1" fill="{acc}"/>
+    <rect x="71" y="91" width="10" height="3" rx="1.5" fill="{muted}"/>
+    <rect x="85" y="91" width="10" height="3" rx="1.5" fill="{muted}"/>
+    <rect x="99" y="91" width="16" height="3" rx="1.5" fill="{muted}"/>
+    """
+
+    if variant == "board":
+        sb_x = 126 if rtl else 18
+        main_x = 22 if rtl else 60
+        active_y = 26.0 + 9.0 * t
+        folders = []
+        for fi, (fx, fy, fc) in enumerate((
+            (main_x, 26, acc),
+            (main_x + 48, 26, "#3584e4"),
+            (main_x, 54, "#2ec27e"),
+            (main_x + 48, 54, "#e5a50a"),
+        )):
+            folders.append(
+                f'<rect x="{fx}" y="{fy}" width="44" height="24" rx="6" fill="{sub}" stroke="{stroke}" stroke-width="0.9"/>'
+                f'<rect x="{fx+5}" y="{fy+5}" width="7" height="7" rx="2" fill="{fc}" fill-opacity="0.88"/>'
+                f'<rect x="{fx+15}" y="{fy+5}" width="7" height="7" rx="2" fill="{muted}"/>'
+                f'<rect x="{fx+5}" y="{fy+14}" width="7" height="7" rx="2" fill="{muted}"/>'
+                f'<rect x="{fx+15}" y="{fy+14}" width="7" height="7" rx="2" fill="{fc}" fill-opacity="0.55"/>'
+            )
+        inner = f"""
+        <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="14" y="9" width="152" height="75" rx="9" fill="{panel}" stroke="{stroke}" stroke-width="1.1"/>
+        <rect x="{sb_x}" y="14" width="34" height="65" rx="6" fill="{sub}"/>
+        <rect x="{sb_x+4}" y="{active_y:.1f}" width="26" height="7" rx="3.5" fill="{acc}" fill-opacity="0.85"/>
+        <rect x="{sb_x+4}" y="47" width="24" height="5" rx="2.5" fill="{muted}"/>
+        <rect x="{sb_x+4}" y="56" width="20" height="5" rx="2.5" fill="{muted}"/>
+        <rect x="{main_x}" y="14" width="92" height="8" rx="4" fill="{sub}" stroke="{stroke}" stroke-width="0.8"/>
+        <rect x="{main_x+6}" y="17" width="24" height="2" rx="1" fill="{fg_soft}"/>
+        {"".join(folders)}
+        {dock_bar}
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    if variant == "grid":
+        scale_pulse = 1.0 + 0.05 * t
+        tiles = []
+        idx = 0
+        for row in range(3):
+            for col in range(6):
+                ix = 27 + col * 22
+                iy = 29 + row * 17
+                c = icon_palette[idx % len(icon_palette)]
+                if idx == 1:
+                    tiles.append(
+                        f'<g transform="translate({ix+6} {iy+6}) scale({scale_pulse:.2f}) translate({-(ix+6)} {-(iy+6)})">'
+                        f'<rect x="{ix}" y="{iy}" width="12" height="12" rx="3.5" fill="{c}"/></g>'
+                    )
+                else:
+                    tiles.append(f'<rect x="{ix}" y="{iy}" width="12" height="12" rx="3.5" fill="{c}" fill-opacity="0.86"/>')
+                idx += 1
+        inner = f"""
+        <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="18" y="9" width="144" height="75" rx="9" fill="{panel}" stroke="{stroke}" stroke-width="1.1"/>
+        <rect x="52" y="14" width="76" height="8" rx="4" fill="{sub}" stroke="{stroke}" stroke-width="0.8"/>
+        <rect x="64" y="17" width="24" height="2" rx="1" fill="{fg_soft}"/>
+        {"".join(tiles)}
+        {dock_bar}
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    if variant == "classic":
+        px = 42 if rtl else 14
+        cat_x = px + 68 if rtl else px + 5
+        list_x = px + 6 if rtl else px + 56
+        hl_y = 22.0 + 13.0 * t
+        rows = []
+        for ri in range(4):
+            ry = 18 + ri * 12
+            c = icon_palette[ri]
+            rows.append(
+                f'<rect x="{list_x}" y="{ry}" width="8" height="8" rx="2.5" fill="{c}" fill-opacity="0.88"/>'
+                f'<rect x="{list_x+12}" y="{ry+2.5}" width="{34 - (ri%2)*8}" height="3" rx="1.5" fill="{muted}"/>'
+            )
+        inner = f"""
+        <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="{px}" y="11" width="124" height="73" rx="9" fill="{panel}" stroke="{stroke}" stroke-width="1.1"/>
+        <rect x="{cat_x}" y="16" width="50" height="51" rx="6" fill="{sub}"/>
+        <rect x="{cat_x+4}" y="{hl_y:.1f}" width="42" height="8" rx="4" fill="{acc}" fill-opacity="0.88"/>
+        <rect x="{cat_x+4}" y="46" width="34" height="4" rx="2" fill="{muted}"/>
+        <rect x="{cat_x+4}" y="54" width="38" height="4" rx="2" fill="{muted}"/>
+        {"".join(rows)}
+        <rect x="{px+6}" y="71" width="112" height="8" rx="4" fill="{sub}" stroke="{stroke}" stroke-width="0.8"/>
+        <circle cx="{px+110}" cy="75" r="2.2" fill="{acc}"/>
+        {dock_bar}
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    # compact
+    lift = -2.0 * t
+    pinned = []
+    for pi in range(5):
+        ix = 42 + pi * 20
+        pinned.append(f'<rect x="{ix}" y="{32 + lift*0.5:.1f}" width="13" height="13" rx="4" fill="{icon_palette[pi]}" fill-opacity="0.90"/>')
+    recent = []
+    for ri in range(4):
+        ix = 48 + ri * 22
+        recent.append(f'<rect x="{ix}" y="55" width="11" height="11" rx="3.2" fill="{icon_palette[(ri+2)%6]}" fill-opacity="0.72"/>')
+    inner = f"""
+    <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+    <rect x="30" y="10" width="120" height="74" rx="10" fill="{panel}" stroke="{stroke}" stroke-width="1.1"/>
+    <rect x="42" y="16" width="96" height="8" rx="4" fill="{sub}" stroke="{stroke}" stroke-width="0.8"/>
+    <rect x="52" y="19" width="26" height="2" rx="1" fill="{acc}" fill-opacity="0.85"/>
+    {"".join(pinned)}
+    <line x1="42" y1="50" x2="138" y2="50" stroke="{stroke}" stroke-width="0.9"/>
+    {"".join(recent)}
+    <rect x="72" y="72" width="36" height="6" rx="3" fill="{sub}"/>
+    {dock_bar}
+    """
+    return _svg_wrap(inner, dark=dark)
+
+
+def _svg_bar_corner(phase: float, dark: bool, acc: str, variant: str, *, rtl: bool = False) -> str:
+    t = _ease_wave(phase)
+    bg = "#191b24" if dark else "#ebedf4"
+    win = "#252836" if dark else "#ffffff"
+    hdr = "#2f3344" if dark else "#f2f4fa"
+    pill = "#2b2f3f" if dark else "#ffffff"
+    stroke = "rgba(255,255,255,0.14)" if dark else "rgba(20,24,36,0.13)"
+    muted = "rgba(255,255,255,0.22)" if dark else "rgba(30,34,48,0.15)"
+
+    # Maximized window fills desktop down toward bottom edge to show dock autohide state
+    ghost_dy = 9.0 * t
+    ghost_op = max(0.08, 0.35 - 0.27 * t)
+    ghost_dock = (
+        f'<rect x="52" y="{85 + ghost_dy:.1f}" width="76" height="10" rx="5" fill="{pill}" '
+        f'fill-opacity="{ghost_op:.2f}" stroke="{stroke}" stroke-opacity="{ghost_op:.2f}" stroke-width="1"/>'
+    )
+
+    if variant == "none":
+        bar_line_y = 95.5
+        inner = f"""
+        <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="14" y="11" width="152" height="80" rx="8" fill="{win}" stroke="{stroke}" stroke-width="1.1"/>
+        <path d="M14,19 Q14,11 22,11 L158,11 Q166,11 166,19 L166,24 L14,24 Z" fill="{hdr}"/>
+        <rect x="24" y="33" width="54" height="6" rx="3" fill="{acc}" fill-opacity="0.72"/>
+        <rect x="24" y="45" width="96" height="5" rx="2.5" fill="{muted}"/>
+        <rect x="24" y="55" width="76" height="5" rx="2.5" fill="{muted}"/>
+        {ghost_dock}
+        <line x1="68" y1="{bar_line_y}" x2="112" y2="{bar_line_y}" stroke="{muted}" stroke-width="2" stroke-linecap="round"/>
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    if variant == "clock":
+        pill_w = 34
+        px = 10 if rtl else (170 - pill_w)
+        glow = 0.22 + 0.38 * t
+        inner = f"""
+        <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+        <rect x="14" y="11" width="152" height="72" rx="8" fill="{win}" stroke="{stroke}" stroke-width="1.1"/>
+        <path d="M14,19 Q14,11 22,11 L158,11 Q166,11 166,19 L166,24 L14,24 Z" fill="{hdr}"/>
+        <rect x="24" y="33" width="50" height="6" rx="3" fill="{muted}"/>
+        <rect x="24" y="45" width="88" height="5" rx="2.5" fill="{muted}"/>
+        {ghost_dock}
+        <rect x="{px}" y="84" width="{pill_w}" height="12" rx="6" fill="{pill}" stroke="{acc}" stroke-width="1.4"/>
+        <rect x="{px+5}" y="87.5" width="14" height="3" rx="1.5" fill="{acc}" fill-opacity="{0.70 + 0.30*t:.2f}"/>
+        <rect x="{px+5}" y="91.8" width="22" height="2" rx="1" fill="{muted}"/>
+        <circle cx="{px+27}" cy="89" r="2.2" fill="{acc}" fill-opacity="{glow:.2f}"/>
+        """
+        return _svg_wrap(inner, dark=dark)
+
+    # system-island
+    pill_w = 56
+    px = 10 if rtl else (170 - pill_w)
+    inner = f"""
+    <rect x="4" y="4" width="172" height="96" rx="11" fill="{bg}" stroke="{stroke}" stroke-width="1.2"/>
+    <rect x="14" y="11" width="152" height="72" rx="8" fill="{win}" stroke="{stroke}" stroke-width="1.1"/>
+    <path d="M14,19 Q14,11 22,11 L158,11 Q166,11 166,19 L166,24 L14,24 Z" fill="{hdr}"/>
+    <rect x="24" y="33" width="50" height="6" rx="3" fill="{muted}"/>
+    <rect x="24" y="45" width="88" height="5" rx="2.5" fill="{muted}"/>
+    {ghost_dock}
+    <rect x="{px}" y="83.5" width="{pill_w}" height="13" rx="6.5" fill="{pill}" stroke="{acc}" stroke-width="1.5"/>
+    <circle cx="{px+8}" cy="90" r="2.3" fill="#2ec27e"/>
+    <circle cx="{px+15}" cy="90" r="2.3" fill="#3584e4"/>
+    <rect x="{px+21}" y="88.5" width="10" height="3" rx="1.5" fill="{muted}"/>
+    <rect x="{px+35}" y="87.5" width="15" height="3" rx="1.5" fill="{acc}" fill-opacity="{0.72 + 0.28*t:.2f}"/>
+    <rect x="{px+35}" y="91.8" width="12" height="2" rx="1" fill="{muted}"/>
+    """
+    return _svg_wrap(inner, dark=dark)
+
+
 def render_illustration_svg(
     kind: str,
     *,
@@ -315,6 +534,12 @@ def render_illustration_svg(
         return _svg_workspaces_monitors(phase, is_dark, acc, "primary")
     if kind == "ws_all":
         return _svg_workspaces_monitors(phase, is_dark, acc, "all")
+    if kind.startswith("menu_layout_"):
+        variant = kind[len("menu_layout_"):]
+        return _svg_menu_layout(phase, is_dark, acc, variant, rtl=ui_rtl)
+    if kind.startswith("bar_corner_"):
+        variant = kind[len("bar_corner_"):]
+        return _svg_bar_corner(phase, is_dark, acc, variant, rtl=ui_rtl)
     touch_map = {
         "scroll_natural": "natural",
         "scroll_traditional": "traditional",
@@ -334,6 +559,14 @@ _RENDERERS: dict[str, Callable[[float, bool, str], str]] = {
     "edge_tiling": lambda ph, dk, acc: render_illustration_svg("edge_tiling", phase=ph, dark=dk, accent=acc),
     "ws_primary": lambda ph, dk, acc: render_illustration_svg("ws_primary", phase=ph, dark=dk, accent=acc),
     "ws_all": lambda ph, dk, acc: render_illustration_svg("ws_all", phase=ph, dark=dk, accent=acc),
+    "menu_layout_board": lambda ph, dk, acc: render_illustration_svg("menu_layout_board", phase=ph, dark=dk, accent=acc),
+    "menu_layout_grid": lambda ph, dk, acc: render_illustration_svg("menu_layout_grid", phase=ph, dark=dk, accent=acc),
+    "menu_layout_classic": lambda ph, dk, acc: render_illustration_svg("menu_layout_classic", phase=ph, dark=dk, accent=acc),
+    "menu_layout_compact": lambda ph, dk, acc: render_illustration_svg("menu_layout_compact", phase=ph, dark=dk, accent=acc),
+    "menu_layout_fullscreen": lambda ph, dk, acc: render_illustration_svg("menu_layout_fullscreen", phase=ph, dark=dk, accent=acc),
+    "bar_corner_none": lambda ph, dk, acc: render_illustration_svg("bar_corner_none", phase=ph, dark=dk, accent=acc),
+    "bar_corner_clock": lambda ph, dk, acc: render_illustration_svg("bar_corner_clock", phase=ph, dark=dk, accent=acc),
+    "bar_corner_system": lambda ph, dk, acc: render_illustration_svg("bar_corner_system", phase=ph, dark=dk, accent=acc),
     "scroll_natural": lambda ph, dk, acc: render_illustration_svg("scroll_natural", phase=ph, dark=dk, accent=acc),
     "scroll_traditional": lambda ph, dk, acc: render_illustration_svg("scroll_traditional", phase=ph, dark=dk, accent=acc),
     "tap": lambda ph, dk, acc: render_illustration_svg("tap", phase=ph, dark=dk, accent=acc),
