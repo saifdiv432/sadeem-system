@@ -430,7 +430,7 @@ def _svg_bar_corner(phase: float, dark: bool, acc: str, variant: str, *, rtl: bo
     clock_c = "#f2f4f8" if dark else "#1f232c"
 
     # Window expands downward as p goes 0 -> 1
-    win_h = 56.0 + p * 26.0
+    win_h = 84.0
     apps_dy = p * 22.0
     apps_op = max(0.0, 1.0 - p * 1.15)
 
