@@ -343,7 +343,7 @@ class NetworkPage(Gtk.ScrolledWindow):
             b_qr.add_css_class("circular")
             b_qr.set_valign(Gtk.Align.CENTER)
             b_qr.set_tooltip_text(t("net_qr_btn"))
-            b_qr.connect("clicked", lambda _b, s=c["name"], u=c["uuid"]: self._open_wifi_qr_dialog(s, u, "WPA"))
+            b_qr.connect("clicked", lambda _b, s=c["name"], u=c["uuid"]: self._open_wifi_qr_dialog(s, u, ""))
 
             b_det = Gtk.Button(icon_name=safe_icon(["emblem-system-symbolic", "preferences-system-symbolic"]))
             b_det.add_css_class("flat")
@@ -434,6 +434,8 @@ class NetworkPage(Gtk.ScrolledWindow):
             def _show() -> bool:
                 pw = details.get("password") or ""
                 sec = details.get("security") or security
+                if not pw and details.get("key_mgmt") == "none" and not security:
+                    sec = "none"
                 payload = format_wifi_qr_payload(ssid, pw, sec)
 
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -787,11 +789,29 @@ class NetworkPage(Gtk.ScrolledWindow):
 
     def _run_bg(self, fn: Callable[[], Any], *, refresh: bool = True, toast: Optional[str] = None) -> None:
         def _w() -> None:
-            fn()
-            if toast:
-                GLib.idle_add(lambda: (self._notify(toast), False)[1])
-            if refresh:
-                GLib.idle_add(lambda: (self._refresh_async(rescan=False), False)[1])
+            res = fn()
+            if isinstance(res, tuple):
+                ok = bool(res[0])
+                err = str(res[1] or "") if len(res) > 1 else ""
+            elif isinstance(res, bool):
+                ok = res
+                err = ""
+            else:
+                ok = True
+                err = ""
+
+            def _done() -> bool:
+                if not ok:
+                    self._notify(err or t("net_saved_err"))
+                    self._refresh_async(rescan=False)
+                else:
+                    if toast:
+                        self._notify(toast)
+                    if refresh:
+                        self._refresh_async(rescan=False)
+                return False
+
+            GLib.idle_add(_done)
 
         threading.Thread(target=_w, daemon=True).start()
 

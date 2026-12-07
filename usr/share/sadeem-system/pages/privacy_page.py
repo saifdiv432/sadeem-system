@@ -22,6 +22,7 @@ from utils import (
     open_gsettings,
     present_alert,
     safe_icon,
+    submit_bg,
 )
 
 BLANK_DELAY_SECONDS = (60, 120, 300, 600, 900, 1800, 0)
@@ -397,13 +398,31 @@ class PrivacyPage(Gtk.Box):
             self._on_toast(msg)
 
     def _on_clear_history(self, _btn: Gtk.Button) -> None:
-        clear_recent_files()
-        self._notify(t("privacy_hist_cleared"))
+        try:
+            clear_recent_files()
+            self._notify(t("privacy_hist_cleared"))
+        except Exception:
+            self._notify(t("privacy_clean_err"))
 
-    def _on_empty_trash(self, _btn: Gtk.Button) -> None:
+    def _on_empty_trash(self, btn: Gtk.Button) -> None:
         def _do_empty() -> None:
-            empty_user_trash()
-            self._notify(t("privacy_trash_emptied"))
+            btn.set_sensitive(False)
+
+            def _worker() -> None:
+                try:
+                    empty_user_trash()
+                    ok = True
+                except Exception:
+                    ok = False
+
+                def _done() -> bool:
+                    btn.set_sensitive(True)
+                    self._notify(t("privacy_trash_emptied") if ok else t("privacy_clean_err"))
+                    return False
+
+                GLib.idle_add(_done)
+
+            submit_bg(_worker)
 
         present_alert(
             self._parent_window,

@@ -201,7 +201,27 @@ class LanguagePage(Gtk.Box):
         if self._syncing:
             return
         want = bool(sw.get_active())
-        submit_bg(lambda: set_ntp_enabled(want))
+        sw.set_sensitive(False)
+
+        def _worker() -> None:
+            ok = set_ntp_enabled(want)
+
+            def _done() -> bool:
+                sw.set_sensitive(True)
+                if ok:
+                    self._notify(t("lang_ntp_updated"))
+                else:
+                    self._syncing = True
+                    try:
+                        sw.set_active(not want)
+                    finally:
+                        self._syncing = False
+                    self._notify(t("lang_ntp_err"))
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_worker)
 
     def _open_searchable_locale_picker(self, target: str) -> None:
         dlg = Adw.Dialog() if hasattr(Adw, "Dialog") else None
@@ -236,16 +256,35 @@ class LanguagePage(Gtk.Box):
 
                 def _pick(_r: Any, c: str = code, l: str = lbl) -> None:
                     if target == "lang":
-                        submit_bg(
-                            lambda: (
-                                set_current_user_language(c),
-                                GLib.idle_add(lambda: (self._lang_row.set_subtitle(l), self._notify(t("lang_relogin_toast")), False)[-1]),
-                            )
-                        )
+                        def _worker_lang() -> None:
+                            ok, err = set_current_user_language(c)
+
+                            def _done_lang() -> bool:
+                                if ok:
+                                    self._lang_row.set_subtitle(l)
+                                    self._notify(t("lang_relogin_toast"))
+                                else:
+                                    self._notify(err or t("lang_save_err"))
+                                return False
+
+                            GLib.idle_add(_done_lang)
+
+                        submit_bg(_worker_lang)
                     else:
-                        set_region_locale(c)
-                        self._reg_row.set_subtitle(l)
-                        self._notify(t("lang_relogin_toast"))
+                        def _worker_reg() -> None:
+                            ok = set_region_locale(c)
+
+                            def _done_reg() -> bool:
+                                if ok:
+                                    self._reg_row.set_subtitle(l)
+                                    self._notify(t("lang_relogin_toast"))
+                                else:
+                                    self._notify(t("lang_save_err"))
+                                return False
+
+                            GLib.idle_add(_done_reg)
+
+                        submit_bg(_worker_reg)
                     if dlg:
                         dlg.close()
 
@@ -308,12 +347,20 @@ class LanguagePage(Gtk.Box):
                 r.set_activatable(True)
 
                 def _pick(_r: Any, tz_name: str = z) -> None:
-                    submit_bg(
-                        lambda: (
-                            set_system_timezone(tz_name),
-                            GLib.idle_add(lambda: (self._tz_row.set_subtitle(tz_name), self._notify(t("lang_tz_updated")), False)[-1]),
-                        )
-                    )
+                    def _worker_tz() -> None:
+                        ok = set_system_timezone(tz_name)
+
+                        def _done_tz() -> bool:
+                            if ok:
+                                self._tz_row.set_subtitle(tz_name)
+                                self._notify(t("lang_tz_updated"))
+                            else:
+                                self._notify(t("lang_tz_err"))
+                            return False
+
+                        GLib.idle_add(_done_tz)
+
+                    submit_bg(_worker_tz)
                     if dlg:
                         dlg.close()
 

@@ -396,8 +396,13 @@ class AppearancePage(Gtk.Box):
             self._notify(t("colors_toast_applied"))
 
     def _populate_wallpapers_async(self) -> None:
+        gen = getattr(self, "_wall_gen", 0) + 1
+        self._wall_gen = gen
+
         def _load_one_thumb(path: str, target: Gtk.Picture) -> None:
             try:
+                if getattr(self, "_wall_gen", 0) != gen:
+                    return
                 os.makedirs(WALLPAPER_THUMB_CACHE, exist_ok=True)
                 try:
                     mtime = os.path.getmtime(path)
@@ -416,9 +421,9 @@ class AppearancePage(Gtk.Box):
                     if ok and enc:
                         buf = bytes(enc)
                         atomic_write_bytes(cache_png, buf)
-                if buf:
+                if buf and getattr(self, "_wall_gen", 0) == gen:
                     tex = Gdk.Texture.new_from_bytes(GLib.Bytes.new(buf))
-                    GLib.idle_add(lambda: (target.set_paintable(tex), False)[1])
+                    GLib.idle_add(lambda: (target.set_paintable(tex) if getattr(self, "_wall_gen", 0) == gen else None, False)[1])
             except Exception:
                 pass
 
@@ -426,6 +431,13 @@ class AppearancePage(Gtk.Box):
             items = list_system_wallpapers()[:12]
 
             def _mount() -> bool:
+                if getattr(self, "_wall_gen", 0) != gen:
+                    return False
+                child = self._wall_flow.get_first_child()
+                while child is not None:
+                    nxt = child.get_next_sibling()
+                    self._wall_flow.remove(child)
+                    child = nxt
                 for w in items:
                     btn = Gtk.Button()
                     btn.add_css_class("flat")
@@ -466,6 +478,7 @@ class AppearancePage(Gtk.Box):
                 if gfile and gfile.get_path():
                     dest = import_custom_wallpaper(gfile.get_path())
                     if dest:
+                        self._populate_wallpapers_async()
                         self._notify(t("wall_applied_toast"))
             except Exception:
                 pass

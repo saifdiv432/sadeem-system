@@ -380,7 +380,7 @@ def _escape_wifi_qr(val: str) -> str:
 def format_wifi_qr_payload(ssid: str, password: str = "", security: str = "WPA") -> str:
     """Build standard phone-scannable WIFI QR payload (`WIFI:T:WPA;S:<SSID>;P:<PASS>;;`)."""
     sec_upper = (security or "").upper()
-    if not sec_upper or sec_upper in ("NONE", "--", "OPEN", "NOPASS"):
+    if not sec_upper or sec_upper in ("-", "NONE", "--", "OPEN", "NOPASS"):
         return f"WIFI:T:nopass;S:{_escape_wifi_qr(ssid)};;"
     sec_type = "WEP" if "WEP" in sec_upper else "WPA"
     return f"WIFI:T:{sec_type};S:{_escape_wifi_qr(ssid)};P:{_escape_wifi_qr(password)};;"

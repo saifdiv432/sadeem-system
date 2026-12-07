@@ -16,6 +16,30 @@ DNS_PRESETS: dict[str, str] = {
     "adguard": "94.140.14.14 94.140.15.15",
 }
 
+DNS_V6_PRESETS: dict[str, str] = {
+    "auto": "",
+    "cloudflare": "2606:4700:4700::1111 2606:4700:4700::1001",
+    "quad9": "2620:fe::fe 2620:fe::9",
+    "adguard": "2a10:50c0::ad1:ff 2a10:50c0::ad2:ff",
+}
+
+
+def _unescape_nmcli_value(val: str) -> str:
+    """Unescape `\\:` and `\\\\` in `nmcli -t` single-field values."""
+    out: list[str] = []
+    esc = False
+    for ch in val:
+        if esc:
+            out.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        else:
+            out.append(ch)
+    if esc:
+        out.append("\\")
+    return "".join(out)
+
 
 def _split_nmcli_escaped(line: str) -> list[str]:
     """Split an `nmcli -t` colon-delimited line honoring backslash escapes."""
@@ -224,14 +248,14 @@ def set_connection_metered(uuid: str, metered: bool, *, runner: Optional[Callabl
 
 
 def parse_nmcli_kv_lines(raw_stdout: str) -> dict[str, list[str]]:
-    """Parse `nmcli -t` key:value output into a dict mapping key -> list of values."""
+    """Parse `nmcli -t` key:value output into a dict mapping key -> list of unescaped values."""
     parsed: dict[str, list[str]] = {}
     for line in (raw_stdout or "").splitlines():
         if ":" not in line:
             continue
         k, v = line.split(":", 1)
-        clean_k = k.strip()
-        clean_v = v.strip()
+        clean_k = _unescape_nmcli_value(k).strip()
+        clean_v = _unescape_nmcli_value(v).strip()
         if clean_k and clean_v:
             parsed.setdefault(clean_k, []).append(clean_v)
     return parsed
@@ -433,17 +457,17 @@ def apply_wifi_connection_settings(
     # IPv4
     if "ipv4_method" in cfg:
         ip4_m = str(cfg["ipv4_method"])
-        args.extend(["ipv4.method", ip4_m])
         if ip4_m == "manual":
             addr = str(cfg.get("ipv4_addr_cfg") or "").strip()
+            if not addr:
+                return False, "Manual IPv4 configuration requires an IPv4 address"
             pref = str(cfg.get("ipv4_prefix_cfg") or "24").strip() or "24"
             gw = str(cfg.get("ipv4_gateway_cfg") or "").strip()
-            if addr:
-                cidr = addr if "/" in addr else f"{addr}/{pref}"
-                args.extend(["ipv4.addresses", cidr])
-            args.extend(["ipv4.gateway", gw])
+            args.extend(["ipv4.method", ip4_m])
+            cidr = addr if "/" in addr else f"{addr}/{pref}"
+            args.extend(["ipv4.addresses", cidr, "ipv4.gateway", gw])
         else:
-            args.extend(["ipv4.addresses", "", "ipv4.gateway", ""])
+            args.extend(["ipv4.method", ip4_m, "ipv4.addresses", "", "ipv4.gateway", ""])
     if "ipv4_dns_cfg" in cfg:
         args.extend(["ipv4.dns", str(cfg["ipv4_dns_cfg"]).strip()])
     if "ipv4_dns_auto" in cfg:
@@ -452,27 +476,46 @@ def apply_wifi_connection_settings(
         args.extend(["ipv4.dns-search", str(cfg["ipv4_dns_search"]).strip()])
 
     # IPv6
+    ip6_m = str(cfg.get("ipv6_method") or "")
     if "ipv6_method" in cfg:
-        args.extend(["ipv6.method", str(cfg["ipv6_method"])])
-    if "ipv6_dns_cfg" in cfg:
-        args.extend(["ipv6.dns", str(cfg["ipv6_dns_cfg"]).strip()])
-    if "ipv6_dns_auto" in cfg:
-        args.extend(["ipv6.ignore-auto-dns", "no" if cfg["ipv6_dns_auto"] else "yes"])
+        args.extend(["ipv6.method", ip6_m])
+    if ip6_m not in ("disabled", "ignore"):
+        if "ipv6_dns_cfg" in cfg:
+            args.extend(["ipv6.dns", str(cfg["ipv6_dns_cfg"]).strip()])
+        if "ipv6_dns_auto" in cfg:
+            args.extend(["ipv6.ignore-auto-dns", "no" if cfg["ipv6_dns_auto"] else "yes"])
 
     # Security
     km = str(cfg.get("key_mgmt") or "")
-    if km:
-        if km == "none":
-            args.extend(["802-11-wireless-security.key-mgmt", ""])
-        else:
-            args.extend(["802-11-wireless-security.key-mgmt", km])
-            if cfg.get("password"):
-                args.extend(["802-11-wireless-security.psk", str(cfg["password"])])
+    remove_sec = (km == "none")
+    if km and not remove_sec:
+        args.extend(["802-11-wireless-security.key-mgmt", km])
+        if cfg.get("password"):
+            args.extend(["802-11-wireless-security.psk", str(cfg["password"])])
 
-    res = run_command(args, timeout=15, runner=runner, env_c=True)
-    if res.returncode == 0 and cfg.get("reactivate", False):
+    err_msg = ""
+    if len(args) > 4:
+        res = run_command(args, timeout=15, runner=runner, env_c=True)
+        err_msg = (res.stderr or res.stdout or "").strip()
+        if res.returncode != 0:
+            return False, err_msg
+
+    if remove_sec:
+        rem_res = run_command(
+            ["nmcli", "connection", "modify", uuid, "remove", "802-11-wireless-security"],
+            timeout=10,
+            runner=runner,
+            env_c=True,
+        )
+        if rem_res.returncode != 0:
+            rem_err = (rem_res.stderr or rem_res.stdout or "").strip()
+            low_err = rem_err.lower()
+            if not any(tok in low_err for tok in ("not present", "doesn't exist", "does not exist", "not found")):
+                return False, rem_err
+
+    if cfg.get("reactivate", False):
         run_command(["nmcli", "connection", "up", "uuid", uuid], timeout=15, runner=runner, env_c=True)
-    return res.returncode == 0, (res.stderr or res.stdout or "").strip()
+    return True, err_msg
 
 
 def is_hotspot_active(*, runner: Optional[Callable[..., Any]] = None) -> bool:
@@ -502,7 +545,7 @@ def stop_hotspot(*, runner: Optional[Callable[..., Any]] = None) -> bool:
 
 
 def get_active_dns_preset(*, runner: Optional[Callable[..., Any]] = None) -> str:
-    """Inspect active non-loopback connection DNS configuration and match preset key."""
+    """Inspect active non-loopback connection DNS configuration (IPv4 & IPv6) and match preset key."""
     res = run_command(["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show", "--active"], timeout=6, runner=runner, env_c=True)
     if res.returncode != 0:
         return "auto"
@@ -513,18 +556,42 @@ def get_active_dns_preset(*, runner: Optional[Callable[..., Any]] = None) -> str
         uuid = cols[0].strip()
         dres = run_command(["nmcli", "-g", "ipv4.dns", "connection", "show", uuid], timeout=6, runner=runner, env_c=True)
         if dres.returncode == 0:
-            dns_val = (dres.stdout or "").strip()
+            dns_val = _unescape_nmcli_value((dres.stdout or "").strip())
             for k, preset_ips in DNS_PRESETS.items():
                 if k != "auto" and preset_ips and preset_ips.split()[0] in dns_val:
+                    return k
+        dres6 = run_command(["nmcli", "-g", "ipv6.dns", "connection", "show", uuid], timeout=6, runner=runner, env_c=True)
+        if dres6.returncode == 0:
+            dns6_val = _unescape_nmcli_value((dres6.stdout or "").strip())
+            for k, preset_ips6 in DNS_V6_PRESETS.items():
+                if k != "auto" and preset_ips6 and preset_ips6.split()[0] in dns6_val:
                     return k
     return "auto"
 
 
+def _reapply_or_up_connection(uuid: str, *, runner: Optional[Callable[..., Any]] = None) -> None:
+    """Apply modified DNS in-place via `nmcli device reapply` when possible, falling back to `up`."""
+    dev_res = run_command(
+        ["nmcli", "-g", "GENERAL.DEVICES", "connection", "show", uuid],
+        timeout=6,
+        runner=runner,
+        env_c=True,
+    )
+    dev_lines = [ln.strip() for ln in (dev_res.stdout or "").splitlines() if ln.strip()] if dev_res.returncode == 0 else []
+    dev = _unescape_nmcli_value(dev_lines[0]) if dev_lines else ""
+    if dev:
+        r_app = run_command(["nmcli", "device", "reapply", dev], timeout=8, runner=runner, env_c=True)
+        if r_app.returncode == 0:
+            return
+    run_command(["nmcli", "connection", "up", "uuid", uuid], timeout=12, runner=runner, env_c=True)
+
+
 def apply_dns_preset(preset_key: str, *, runner: Optional[Callable[..., Any]] = None) -> bool:
-    """Apply a Quick DNS preset across active physical/Wi-Fi NetworkManager connections."""
+    """Apply a Quick DNS preset (IPv4 + IPv6) across active NetworkManager connections."""
     if preset_key not in DNS_PRESETS:
         raise ValueError(f"Unknown DNS preset: {preset_key!r}")
     dns_ips = DNS_PRESETS[preset_key]
+    dns6_ips = DNS_V6_PRESETS.get(preset_key, "")
     res = run_command(["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show", "--active"], timeout=6, runner=runner, env_c=True)
     if res.returncode != 0:
         return False
@@ -540,6 +607,14 @@ def apply_dns_preset(preset_key: str, *, runner: Optional[Callable[..., Any]] = 
             cmd = ["nmcli", "connection", "modify", uuid, "ipv4.dns", dns_ips, "ipv4.ignore-auto-dns", "yes"]
         mres = run_command(cmd, timeout=8, runner=runner, env_c=True)
         if mres.returncode == 0:
-            run_command(["nmcli", "connection", "up", "uuid", uuid], timeout=12, runner=runner, env_c=True)
+            v6_res = run_command(["nmcli", "-g", "ipv6.method", "connection", "show", uuid], timeout=6, runner=runner, env_c=True)
+            v6_method = (v6_res.stdout or "").strip().lower() if v6_res.returncode == 0 else ""
+            if v6_method not in ("disabled", "ignore"):
+                if preset_key == "auto":
+                    cmd6 = ["nmcli", "connection", "modify", uuid, "ipv6.dns", "", "ipv6.ignore-auto-dns", "no"]
+                else:
+                    cmd6 = ["nmcli", "connection", "modify", uuid, "ipv6.dns", dns6_ips, "ipv6.ignore-auto-dns", "yes"]
+                run_command(cmd6, timeout=8, runner=runner, env_c=True)
+            _reapply_or_up_connection(uuid, runner=runner)
             applied = True
     return applied

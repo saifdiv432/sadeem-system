@@ -25,7 +25,7 @@ from backends.bluetooth_backend import (
 )
 from backends.power_backend import get_upower_battery_for_mac
 from i18n import t
-from utils import SignalRegistry, safe_icon
+from utils import SignalRegistry, safe_icon, submit_bg
 
 
 def _safe_bt_row(title: str, subtitle: str = "") -> Adw.ActionRow:
@@ -161,11 +161,21 @@ class BluetoothPage(Gtk.ScrolledWindow):
                 row = _safe_bt_row(d["name"], f"{t('bt_available')} • {d['mac']}")
                 row.add_prefix(Gtk.Image.new_from_icon_name(safe_icon([d["icon"], "bluetooth-symbolic"])))
                 row.set_activatable(True)
-                row.connect("activated", lambda _r, m=d["mac"]: self._run_action(lambda: pair_bluetooth_device(m)))
                 b_pair = Gtk.Button(label=t("bt_pair_btn"))
                 b_pair.add_css_class("pill")
                 b_pair.set_valign(Gtk.Align.CENTER)
-                b_pair.connect("clicked", lambda _b, m=d["mac"]: self._run_action(lambda: pair_bluetooth_device(m)))
+
+                def _trigger_pair(m: str = d["mac"], r: Adw.ActionRow = row, btn: Gtk.Button = b_pair) -> None:
+                    r.set_sensitive(False)
+                    btn.set_sensitive(False)
+                    self._run_action(
+                        lambda: pair_bluetooth_device(m),
+                        ok_msg=t("bt_pair_ok"),
+                        err_msg=t("bt_pair_err"),
+                    )
+
+                row.connect("activated", lambda _r, cb=_trigger_pair: cb())
+                b_pair.connect("clicked", lambda _b, cb=_trigger_pair: cb())
                 row.add_suffix(b_pair)
                 self._found_grp.add(row)
                 self._found_rows.append(row)
@@ -217,18 +227,22 @@ class BluetoothPage(Gtk.ScrolledWindow):
 
             def _w() -> None:
                 ok = connect_bluetooth_device(mac) if want else disconnect_bluetooth_device(mac)
-                GLib.idle_add(
-                    lambda: (
-                        sw.set_sensitive(True),
-                        self._refresh_async(scan_first=False),
-                        busy.__setitem__("flag", True),
-                        sw.set_active(want if ok else (not want)),
-                        busy.__setitem__("flag", False),
-                        False,
-                    )[-1]
-                )
 
-            threading.Thread(target=_w, daemon=True).start()
+                def _done() -> bool:
+                    sw.set_sensitive(True)
+                    busy["flag"] = True
+                    try:
+                        if not ok:
+                            sw.set_active(not want)
+                            self._notify(t("bt_conn_err" if want else "bt_disc_err"))
+                    finally:
+                        busy["flag"] = False
+                    self._refresh_async(scan_first=False)
+                    return False
+
+                GLib.idle_add(_done)
+
+            submit_bg(_w)
 
         conn_sw.connect("notify::active", _on_conn)
         conn_grp.add(conn_sw)
@@ -285,7 +299,10 @@ class BluetoothPage(Gtk.ScrolledWindow):
         b_rem.set_halign(Gtk.Align.CENTER)
         b_rem.connect(
             "clicked",
-            lambda _b: (self._run_action(lambda: remove_bluetooth_device(mac)), dlg.close() if dlg else None),
+            lambda _b: (
+                self._run_action(lambda: remove_bluetooth_device(mac), err_msg=t("bt_remove_err")),
+                dlg.close() if dlg else None,
+            ),
         )
         box.append(b_rem)
 
@@ -306,14 +323,51 @@ class BluetoothPage(Gtk.ScrolledWindow):
             legacy.add_response("close", t("btn_ok"))
             legacy.present()
 
-    def _run_action(self, fn: Callable[[], Any]) -> None:
-        def _w() -> None:
-            fn()
-            GLib.idle_add(lambda: (self._refresh_async(scan_first=False), False)[1])
+    def _notify(self, msg: str) -> None:
+        if self._on_toast:
+            self._on_toast(msg)
 
-        threading.Thread(target=_w, daemon=True).start()
+    def _run_action(
+        self,
+        fn: Callable[[], bool],
+        *,
+        ok_msg: Optional[str] = None,
+        err_msg: Optional[str] = None,
+        on_fail: Optional[Callable[[], None]] = None,
+    ) -> None:
+        def _w() -> None:
+            ok = bool(fn())
+
+            def _done() -> bool:
+                if ok:
+                    if ok_msg:
+                        self._notify(ok_msg)
+                else:
+                    if on_fail:
+                        on_fail()
+                    if err_msg:
+                        self._notify(err_msg)
+                self._refresh_async(scan_first=False)
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_w)
 
     def _on_power_toggled(self, sw: Adw.SwitchRow, _pspec: Any) -> None:
         if self._syncing:
             return
-        self._run_action(lambda: set_bluetooth_power(bool(sw.get_active())))
+        want = bool(sw.get_active())
+
+        def _revert() -> None:
+            self._syncing = True
+            try:
+                sw.set_active(not want)
+            finally:
+                self._syncing = False
+
+        self._run_action(
+            lambda: set_bluetooth_power(want),
+            err_msg=t("bt_power_err"),
+            on_fail=_revert,
+        )

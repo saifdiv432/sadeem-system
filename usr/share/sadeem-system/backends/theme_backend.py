@@ -7,7 +7,7 @@ import colorsys
 import os
 import shutil
 import time
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from utils import atomic_write_text, open_gsettings, run_command
 
@@ -38,11 +38,11 @@ GNOME_ACCENT_MAP = {
 }
 
 WALLPAPER_DIRS = (
+    os.path.expanduser("~/.local/share/backgrounds"),
     "/usr/share/backgrounds/sadeem",
     "/usr/share/backgrounds/f45",
     "/usr/share/backgrounds/fedora-workstation",
     "/usr/share/backgrounds/gnome",
-    os.path.expanduser("~/.local/share/backgrounds"),
 )
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".jxl")
 
@@ -277,11 +277,12 @@ stage {{
             pass
 
 
-def list_system_wallpapers() -> list[dict[str, str]]:
-    """Collect wallpaper image paths from Sadeem, Fedora, and user background folders."""
+def list_system_wallpapers(wallpaper_dirs: Optional[Iterable[str]] = None) -> list[dict[str, str]]:
+    """Collect wallpaper image paths prioritizing user backgrounds before system folders."""
     seen_names: set[str] = set()
     results: list[dict[str, str]] = []
-    for base in WALLPAPER_DIRS:
+    dirs = wallpaper_dirs if wallpaper_dirs is not None else WALLPAPER_DIRS
+    for base in dirs:
         if not os.path.isdir(base):
             continue
         for root, _dirs, files in os.walk(base):

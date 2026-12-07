@@ -223,11 +223,15 @@ def set_rdp_enabled(enabled: bool, *, runner: Optional[Callable[..., Any]] = Non
     gs = open_gsettings("org.gnome.desktop.remote-desktop.rdp")
     if gs is None:
         return False
+    prev = bool(gs.get_boolean("enable"))
     gs.set_boolean("enable", bool(enabled))
-    run_command(
+    res = run_command(
         ["systemctl", "--user", "enable" if enabled else "disable", "--now", "gnome-remote-desktop.service"],
         timeout=8,
         runner=runner,
         env_c=True,
     )
+    if res.returncode != 0:
+        gs.set_boolean("enable", prev)
+        return False
     return True

@@ -404,11 +404,25 @@ class DevicesPage(Gtk.Box):
             if not p["is_default"]:
                 b_def = Gtk.Button(label=t("dev_printer_set_def"))
                 b_def.add_css_class("pill")
-                b_def.connect("clicked", lambda _b, n=p["name"]: self._run_printer_op(lambda: set_default_printer(n)))
+                b_def.connect(
+                    "clicked",
+                    lambda _b, n=p["name"]: self._run_printer_op(
+                        lambda: set_default_printer(n),
+                        ok_msg=t("dev_printer_def_ok"),
+                        err_msg=t("dev_printer_err"),
+                    ),
+                )
                 btns.append(b_def)
             b_del = Gtk.Button(icon_name=safe_icon(["user-trash-symbolic", "edit-delete-symbolic"]))
             b_del.add_css_class("flat")
-            b_del.connect("clicked", lambda _b, n=p["name"]: self._run_printer_op(lambda: delete_printer(n)))
+            b_del.connect(
+                "clicked",
+                lambda _b, n=p["name"]: self._run_printer_op(
+                    lambda: delete_printer(n),
+                    ok_msg=t("dev_printer_del_ok"),
+                    err_msg=t("dev_printer_err"),
+                ),
+            )
             btns.append(b_del)
             r.add_suffix(btns)
             self._prt_grp.add(r)
@@ -576,8 +590,28 @@ class DevicesPage(Gtk.Box):
 
         return self._wrap_scroll(root)
 
-    def _run_printer_op(self, fn: Callable[[], Any]) -> None:
-        threading.Thread(
-            target=lambda: (fn(), GLib.idle_add(lambda: (self._reload_printers_async(), False)[1])),
-            daemon=True,
-        ).start()
+    def _notify(self, msg: str) -> None:
+        if self._on_toast:
+            self._on_toast(msg)
+
+    def _run_printer_op(
+        self,
+        fn: Callable[[], bool],
+        *,
+        ok_msg: Optional[str] = None,
+        err_msg: Optional[str] = None,
+    ) -> None:
+        def _worker() -> None:
+            ok = bool(fn())
+
+            def _done() -> bool:
+                if ok and ok_msg:
+                    self._notify(ok_msg)
+                elif not ok and err_msg:
+                    self._notify(err_msg)
+                self._reload_printers_async()
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_worker)

@@ -128,9 +128,10 @@ def list_installed_flatpaks(*, runner: Optional[Callable[..., Any]] = None) -> l
 
 def parse_flatpak_effective_permissions(metadata_text: str) -> dict[str, bool]:
     """Parse `flatpak info --show-permissions` output into simplified boolean flags."""
-    shared: set[str] = set()
-    devices: set[str] = set()
-    filesystems: set[str] = set()
+    has_network = False
+    has_home = False
+    has_dri = False
+    has_all_dev = False
 
     in_context = False
     for raw_line in (metadata_text or "").splitlines():
@@ -143,18 +144,39 @@ def parse_flatpak_effective_permissions(metadata_text: str) -> dict[str, bool]:
         if not in_context or "=" not in line:
             continue
         key, val = line.split("=", 1)
+        key = key.strip()
         items = [x.strip() for x in val.split(";") if x.strip()]
         if key == "shared":
-            shared.update(items)
+            for item in items:
+                if item == "network":
+                    has_network = True
+                elif item == "!network":
+                    has_network = False
         elif key == "devices":
-            devices.update(items)
+            for item in items:
+                if item == "dri":
+                    has_dri = True
+                elif item == "!dri":
+                    has_dri = False
+                elif item == "all":
+                    has_all_dev = True
+                elif item == "!all":
+                    has_all_dev = False
         elif key == "filesystems":
-            filesystems.update(items)
+            for item in items:
+                is_neg = item.startswith("!")
+                tok = item[1:] if is_neg else item
+                if ":" in tok:
+                    base, suffix = tok.rsplit(":", 1)
+                    if suffix in ("ro", "rw", "create"):
+                        tok = base
+                if tok in ("home", "host"):
+                    has_home = not is_neg
 
     return {
-        "network": "network" in shared,
-        "home": ("home" in filesystems) or ("host" in filesystems),
-        "gpu": ("dri" in devices) or ("all" in devices),
+        "network": has_network,
+        "home": has_home,
+        "gpu": has_dri or has_all_dev,
     }
 
 

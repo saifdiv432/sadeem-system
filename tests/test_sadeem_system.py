@@ -57,11 +57,14 @@ from backends.display_backend import parse_display_state  # noqa: E402
 from backends.input_backend import parse_lpstat_printers  # noqa: E402
 from backends.network_backend import (  # noqa: E402
     DNS_PRESETS,
+    DNS_V6_PRESETS,
     apply_dns_preset,
     apply_wifi_connection_settings,
     connect_hidden_wifi,
+    get_active_dns_preset,
     get_wifi_connection_details,
     parse_nmcli_ethernet_devices,
+    parse_nmcli_kv_lines,
     parse_nmcli_saved_connections,
     parse_nmcli_wifi_list,
     set_connection_metered,
@@ -84,11 +87,13 @@ from backends.system_backend import (  # noqa: E402
     parse_ostree_deployments,
     pin_ostree_deployment,
     remove_shadowed_extensions,
+    set_sshd_enabled,
     validate_hostname,
 )
 from backends.users_backend import (  # noqa: E402
     delete_local_user,
     list_local_users,
+    set_rdp_enabled,
     set_user_password_stdin,
     validate_username,
 )
@@ -96,7 +101,9 @@ from illustrations import _RENDERERS, render_illustration_svg  # noqa: E402
 from backends.theme_backend import (  # noqa: E402
     GNOME_ACCENT_MAP,
     PRESET_HEXES,
+    WALLPAPER_DIRS,
     compute_color_palette,
+    list_system_wallpapers,
 )
 from i18n import TRANSLATIONS, set_lang, t  # noqa: E402
 from pages.desktop_page import format_button_layout, parse_button_layout  # noqa: E402
@@ -925,6 +932,128 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                 self.assertNotIn("(Unpin)", tr[key])
             for tab_key in ("app_tab_style", "app_tab_themes", "bar_tab_shape", "bar_tab_behavior", "menu_tab_appearance", "menu_tab_content"):
                 self.assertTrue(tr[tab_key])
+
+    def test_phase1_fixes_ssh_network_flatpak_wallpapers_and_rdp(self):
+        # 1. set_sshd_enabled contract & SystemPage._on_ssh_toggled boolean handling
+        ssh_cmds = []
+        self.assertIs(set_sshd_enabled(True, runner=lambda c, **_kw: ssh_cmds.append(list(c)) or SimpleNamespace(returncode=0, stdout="", stderr="")), True)
+        self.assertEqual(ssh_cmds[-1], ["pkexec", "systemctl", "enable", "--now", "sshd"])
+        self.assertIs(set_sshd_enabled(False, runner=lambda c, **_kw: SimpleNamespace(returncode=126, stdout="", stderr="Dismissed")), False)
+        with open(os.path.join(SHARE_DIR, "pages", "system_page.py"), "r", encoding="utf-8") as fp:
+            sys_src = fp.read()
+        self.assertNotIn("res = set_sshd_enabled", sys_src)
+
+        # 2. parse_nmcli_kv_lines unescapes \: and \\ cleanly
+        kv = parse_nmcli_kv_lines(
+            "GENERAL.HWADDR:AA\\:BB\\:CC\\:DD\\:EE\\:FF\n"
+            "IP6.ADDRESS[1]:fe80\\:\\:1/64\n"
+            "CUSTOM.ESCAPED:foo\\\\bar\\:baz\n"
+        )
+        self.assertEqual(kv["GENERAL.HWADDR"], ["AA:BB:CC:DD:EE:FF"])
+        self.assertEqual(kv["IP6.ADDRESS[1]"], ["fe80::1/64"])
+        self.assertEqual(kv["CUSTOM.ESCAPED"], ["foo\\bar:baz"])
+
+        # 3. apply_wifi_connection_settings validation & edge cases
+        wifi_cmds = []
+
+        def _wifi_runner(cmd, **_kw):
+            wifi_cmds.append(list(cmd))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        ok_bad_ip4, msg_bad_ip4 = apply_wifi_connection_settings(
+            "uuid-1", {"ipv4_method": "manual", "ipv4_addr_cfg": ""}, runner=_wifi_runner
+        )
+        self.assertFalse(ok_bad_ip4)
+        self.assertIn("IPv4", msg_bad_ip4)
+        self.assertEqual(wifi_cmds, [])
+
+        ok_dis6, _ = apply_wifi_connection_settings(
+            "uuid-1",
+            {
+                "ipv6_method": "disabled",
+                "ipv6_dns_cfg": "2001:4860:4860::8888",
+                "ipv6_dns_auto": False,
+                "key_mgmt": "none",
+            },
+            runner=_wifi_runner,
+        )
+        self.assertTrue(ok_dis6)
+        self.assertNotIn("ipv6.dns", wifi_cmds[0])
+        self.assertNotIn("ipv6.ignore-auto-dns", wifi_cmds[0])
+        self.assertIn(["nmcli", "connection", "modify", "uuid-1", "remove", "802-11-wireless-security"], wifi_cmds)
+
+        # 4. apply_dns_preset & get_active_dns_preset with IPv6 and device reapply
+        dns_cmds = []
+
+        def _dns_runner(cmd, **_kw):
+            dns_cmds.append(list(cmd))
+            if cmd[:4] == ["nmcli", "-t", "-f", "UUID,TYPE"]:
+                return SimpleNamespace(returncode=0, stdout="uuid-1:802-11-wireless\n", stderr="")
+            if cmd[:3] == ["nmcli", "-g", "ipv6.method"]:
+                return SimpleNamespace(returncode=0, stdout="auto\n", stderr="")
+            if cmd[:3] == ["nmcli", "-g", "GENERAL.DEVICES"]:
+                return SimpleNamespace(returncode=0, stdout="wlp4s0\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        self.assertTrue(apply_dns_preset("cloudflare", runner=_dns_runner))
+        self.assertIn(["nmcli", "connection", "modify", "uuid-1", "ipv6.dns", DNS_V6_PRESETS["cloudflare"], "ipv6.ignore-auto-dns", "yes"], dns_cmds)
+        self.assertIn(["nmcli", "device", "reapply", "wlp4s0"], dns_cmds)
+        self.assertFalse(any(c[:3] == ["nmcli", "connection", "up"] for c in dns_cmds))
+
+        # Match IPv6-only DNS preset in get_active_dns_preset
+        def _v6_detect_runner(cmd, **_kw):
+            if cmd[:4] == ["nmcli", "-t", "-f", "UUID,TYPE"]:
+                return SimpleNamespace(returncode=0, stdout="uuid-1:802-11-wireless\n", stderr="")
+            if cmd[:3] == ["nmcli", "-g", "ipv4.dns"]:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if cmd[:3] == ["nmcli", "-g", "ipv6.dns"]:
+                return SimpleNamespace(returncode=0, stdout=DNS_V6_PRESETS["quad9"] + "\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        self.assertEqual(get_active_dns_preset(runner=_v6_detect_runner), "quad9")
+
+        # 5. parse_flatpak_effective_permissions (:ro/:rw/:create & !negations)
+        p_ro = parse_flatpak_effective_permissions("[Context]\nfilesystems=home:ro;xdg-download:create;\n")
+        self.assertTrue(p_ro["home"])
+        p_host_ro = parse_flatpak_effective_permissions("[Context]\nfilesystems=host:ro;\n")
+        self.assertTrue(p_host_ro["home"])
+        p_neg = parse_flatpak_effective_permissions(
+            "[Context]\nshared=network;!network;\ndevices=dri;!dri;\nfilesystems=host;!home;\n"
+        )
+        self.assertFalse(p_neg["network"])
+        self.assertFalse(p_neg["gpu"])
+        self.assertFalse(p_neg["home"])
+        p_neg_host = parse_flatpak_effective_permissions("[Context]\nfilesystems=host:rw;!host;\n")
+        self.assertFalse(p_neg_host["home"])
+
+        # 6. User wallpapers prioritized before 12-item slice
+        self.assertTrue(WALLPAPER_DIRS[0].endswith("/.local/share/backgrounds"))
+        with tempfile.TemporaryDirectory() as tmp:
+            u_dir = os.path.join(tmp, "user_bg")
+            s_dir = os.path.join(tmp, "sys_bg")
+            os.makedirs(u_dir)
+            os.makedirs(s_dir)
+            atomic_write_text(os.path.join(u_dir, "my-custom.png"), "x")
+            for idx in range(15):
+                atomic_write_text(os.path.join(s_dir, f"sys-{idx:02d}.jpg"), "x")
+            listed = list_system_wallpapers((u_dir, s_dir))[:12]
+            self.assertEqual(len(listed), 12)
+            self.assertEqual(listed[0]["path"], os.path.join(u_dir, "my-custom.png"))
+
+        # 7. set_rdp_enabled rolls back GSettings if systemctl --user fails
+        fake_state = {"enable": False}
+        fake_gs = SimpleNamespace(
+            get_boolean=lambda _k: fake_state["enable"],
+            set_boolean=lambda _k, v: fake_state.__setitem__("enable", bool(v)),
+        )
+        with mock.patch("backends.users_backend.open_gsettings", return_value=fake_gs):
+            self.assertFalse(set_rdp_enabled(True, runner=lambda *_a, **_kw: SimpleNamespace(returncode=1, stdout="", stderr="err")))
+            self.assertFalse(fake_state["enable"])
+            self.assertTrue(set_rdp_enabled(True, runner=lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="", stderr="")))
+            self.assertTrue(fake_state["enable"])
+
+        # 8. Open saved Wi-Fi QR formatting treats '-' / 'none' as nopass
+        self.assertEqual(format_wifi_qr_payload("OpenCafe", "", "-"), "WIFI:T:nopass;S:OpenCafe;;")
 
 
 if __name__ == "__main__":

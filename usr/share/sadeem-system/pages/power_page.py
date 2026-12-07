@@ -294,7 +294,19 @@ class PowerPage(Gtk.ScrolledWindow):
         idx = int(combo.get_selected())
         if 0 <= idx < len(self._profile_keys):
             prof = self._profile_keys[idx]
-            threading.Thread(target=lambda: set_active_power_profile(prof), daemon=True).start()
+
+            def _worker() -> None:
+                ok = set_active_power_profile(prof)
+
+                def _done() -> bool:
+                    if not ok:
+                        self._notify(t("pwr_prof_err"))
+                        self._refresh_async()
+                    return False
+
+                GLib.idle_add(_done)
+
+            submit_bg(_worker)
 
     def _on_limit80_toggled(self, sw: Adw.SwitchRow, _pspec: Any) -> None:
         if self._syncing or not self._bat_info:
@@ -302,18 +314,27 @@ class PowerPage(Gtk.ScrolledWindow):
         path = self._bat_info.get("threshold_path")
         if not path:
             return
-        limit = 80 if sw.get_active() else 100
+        want = bool(sw.get_active())
+        limit = 80 if want else 100
+        sw.set_sensitive(False)
 
         def _worker() -> None:
             ok = set_charge_limit_threshold(path, limit)
 
             def _done() -> bool:
+                sw.set_sensitive(True)
                 if ok:
                     self._notify(t("pwr_bat_limit_applied"))
                 else:
+                    self._syncing = True
+                    try:
+                        sw.set_active(not want)
+                    finally:
+                        self._syncing = False
+                    self._notify(t("pwr_bat_limit_err"))
                     self._refresh_async()
                 return False
 
             GLib.idle_add(_done)
 
-        threading.Thread(target=_worker, daemon=True).start()
+        submit_bg(_worker)

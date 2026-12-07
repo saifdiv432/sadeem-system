@@ -25,6 +25,7 @@ from backends.system_backend import (
     rollback_ostree_deployment,
     set_device_hostname,
     set_sshd_enabled,
+    validate_hostname,
 )
 from backends.users_backend import (
     create_local_user,
@@ -276,12 +277,20 @@ class SystemPage(Gtk.ScrolledWindow):
         new_name = entry_row.get_text().strip()
         if not new_name:
             return
-        submit_bg(
-            lambda: (
-                set_user_real_name(u["path"], new_name),
-                GLib.idle_add(lambda: (self._refresh_async(), self._notify(t("usr_updated_toast")), False)[-1]),
-            )
-        )
+        entry_row.set_sensitive(False)
+
+        def _worker() -> None:
+            ok, err = set_user_real_name(u["path"], new_name)
+
+            def _done() -> bool:
+                entry_row.set_sensitive(True)
+                self._refresh_async()
+                self._notify(t("usr_updated_toast") if ok else (err or t("usr_update_err")))
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_worker)
 
     def _on_admin_toggled(self, sw: Adw.SwitchRow, _p: Any) -> None:
         if self._detail_syncing:
@@ -290,7 +299,28 @@ class SystemPage(Gtk.ScrolledWindow):
         if not u or u["is_current"]:
             return
         want = bool(sw.get_active())
-        submit_bg(lambda: (set_user_account_type(u["path"], want), GLib.idle_add(lambda: (self._refresh_async(), False)[1])))
+        sw.set_sensitive(False)
+
+        def _worker() -> None:
+            ok, err = set_user_account_type(u["path"], want)
+
+            def _done() -> bool:
+                sw.set_sensitive(True)
+                if not ok:
+                    self._detail_syncing = True
+                    try:
+                        sw.set_active(not want)
+                    finally:
+                        self._detail_syncing = False
+                    self._notify(err or t("usr_update_err"))
+                else:
+                    self._notify(t("usr_updated_toast"))
+                self._refresh_async()
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_worker)
 
     def _on_autologin_toggled(self, sw: Adw.SwitchRow, _p: Any) -> None:
         if self._detail_syncing:
@@ -299,7 +329,28 @@ class SystemPage(Gtk.ScrolledWindow):
         if not u:
             return
         want = bool(sw.get_active())
-        submit_bg(lambda: (set_user_automatic_login(u["path"], want), GLib.idle_add(lambda: (self._refresh_async(), False)[1])))
+        sw.set_sensitive(False)
+
+        def _worker() -> None:
+            ok, err = set_user_automatic_login(u["path"], want)
+
+            def _done() -> bool:
+                sw.set_sensitive(True)
+                if not ok:
+                    self._detail_syncing = True
+                    try:
+                        sw.set_active(not want)
+                    finally:
+                        self._detail_syncing = False
+                    self._notify(err or t("usr_update_err"))
+                else:
+                    self._notify(t("usr_updated_toast"))
+                self._refresh_async()
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_worker)
 
     def _open_avatar_picker(self) -> None:
         u = self._selected_user()
@@ -471,15 +522,23 @@ class SystemPage(Gtk.ScrolledWindow):
         if self._ssh_syncing:
             return
         want = bool(sw.get_active())
+        sw.set_sensitive(False)
 
         def _worker() -> None:
-            res = set_sshd_enabled(want)
+            ok = set_sshd_enabled(want)
 
             def _done() -> bool:
-                if res.returncode != 0:
-                    self._refresh_async()
-                else:
+                sw.set_sensitive(True)
+                if ok:
                     self._notify(t("sys_ssh_updated"))
+                else:
+                    self._ssh_syncing = True
+                    try:
+                        sw.set_active(not want)
+                    finally:
+                        self._ssh_syncing = False
+                    self._notify(t("sys_ssh_err"))
+                    self._refresh_async()
                 return False
 
             GLib.idle_add(_done)
@@ -490,7 +549,28 @@ class SystemPage(Gtk.ScrolledWindow):
         if self._rdp_syncing:
             return
         want = bool(sw.get_active())
-        submit_bg(lambda: set_rdp_enabled(want))
+        sw.set_sensitive(False)
+
+        def _worker() -> None:
+            ok = set_rdp_enabled(want)
+
+            def _done() -> bool:
+                sw.set_sensitive(True)
+                if ok:
+                    self._notify(t("usr_rdp_updated"))
+                else:
+                    self._rdp_syncing = True
+                    try:
+                        sw.set_active(not want)
+                    finally:
+                        self._rdp_syncing = False
+                    self._notify(t("usr_rdp_err"))
+                    self._refresh_async()
+                return False
+
+            GLib.idle_add(_done)
+
+        submit_bg(_worker)
 
 
 class AboutPage(Gtk.ScrolledWindow):
@@ -670,9 +750,15 @@ class AboutPage(Gtk.ScrolledWindow):
                 res = pin_ostree_deployment(idx, unpin=currently_pinned)
 
                 def _done() -> bool:
+                    self.btn_pin.set_sensitive(True)
                     self._load_all_async()
                     if res.returncode == 0:
                         self._notify(t("recovery_pin_done"))
+                    elif res.returncode in (126, 127):
+                        self._notify(t("rollback_cancelled"))
+                    else:
+                        err = (res.stderr or res.stdout or "").strip()
+                        self._notify(err or t("recovery_pin_err"))
                     return False
 
                 GLib.idle_add(_done)
@@ -750,15 +836,42 @@ class AboutPage(Gtk.ScrolledWindow):
         listing = "\n".join(f"• {u}" for u in self._shadowed_uuids)
 
         def _do_clean() -> None:
-            removed, _errs = remove_shadowed_extensions(self._shadowed_uuids)
-            self._load_all_async()
-            if removed:
-                present_alert(
-                    self._parent_window,
-                    t("ext_shadow_relogin_title"),
-                    t("ext_shadow_relogin_body"),
-                    cancel_label=t("btn_ok"),
-                )
+            uuids = list(self._shadowed_uuids)
+
+            def _worker() -> None:
+                removed, errs = remove_shadowed_extensions(uuids)
+
+                def _done() -> bool:
+                    self._load_all_async()
+                    err_lines = "\n".join(f"• {u}: {e}" for u, e in errs)
+                    if removed and not errs:
+                        present_alert(
+                            self._parent_window,
+                            t("ext_shadow_relogin_title"),
+                            t("ext_shadow_relogin_body"),
+                            cancel_label=t("btn_ok"),
+                        )
+                    elif removed and errs:
+                        self._notify(t("ext_shadow_err", count=len(errs)))
+                        present_alert(
+                            self._parent_window,
+                            t("ext_shadow_relogin_title"),
+                            f"{t('ext_shadow_relogin_body')}\n\n{err_lines}",
+                            cancel_label=t("btn_ok"),
+                        )
+                    elif errs:
+                        self._notify(t("ext_shadow_err", count=len(errs)))
+                        present_alert(
+                            self._parent_window,
+                            t("ext_shadow_err_title"),
+                            err_lines,
+                            cancel_label=t("btn_ok"),
+                        )
+                    return False
+
+                GLib.idle_add(_done)
+
+            submit_bg(_worker)
 
         present_alert(
             self._parent_window,
@@ -780,15 +893,29 @@ class AboutPage(Gtk.ScrolledWindow):
                 return
             new_name = entry.get_text().strip()
             try:
-                ok, res_msg = set_device_hostname(new_name)
-                if ok:
-                    self._specs["hostname"] = res_msg
-                    self._host_row.set_subtitle(res_msg)
-                    self._notify(t("about_rename_ok"))
-                else:
-                    self._notify(res_msg or "Failed to update hostname")
+                validate_hostname(new_name)
             except ValueError as exc:
                 self._notify(str(exc))
+                return
+
+            def _worker() -> None:
+                try:
+                    ok, res_msg = set_device_hostname(new_name)
+                except ValueError as exc:
+                    ok, res_msg = False, str(exc)
+
+                def _done() -> bool:
+                    if ok:
+                        self._specs["hostname"] = res_msg
+                        self._host_row.set_subtitle(res_msg)
+                        self._notify(t("about_rename_ok"))
+                    else:
+                        self._notify(res_msg or t("about_rename_err"))
+                    return False
+
+                GLib.idle_add(_done)
+
+            submit_bg(_worker)
 
         if hasattr(Adw, "AlertDialog"):
             dlg = Adw.AlertDialog.new(t("about_rename_dlg_title"), t("about_rename_dlg_body"))

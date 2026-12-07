@@ -197,7 +197,15 @@ class DisplayPage(Gtk.ScrolledWindow):
                 res_map: dict[str, list[dict[str, Any]]] = {}
                 for m in modes:
                     res_map.setdefault(m["resolution"], []).append(m)
-                res_list = sorted(res_map.keys(), key=lambda r: tuple(int(x) for x in r.split("x")), reverse=True)
+
+                def _res_sort_key(res_str: str) -> tuple[int, int]:
+                    try:
+                        parts = res_str.split("x", 1)
+                        return (int(parts[0]), int(parts[1]))
+                    except (ValueError, IndexError):
+                        return (0, 0)
+
+                res_list = sorted(res_map.keys(), key=_res_sort_key, reverse=True)
 
                 cur_mode = next((m for m in modes if m["id"] == cur_mode_id), modes[0] if modes else None)
                 cur_res = cur_mode["resolution"] if cur_mode else (res_list[0] if res_list else "")
@@ -217,7 +225,32 @@ class DisplayPage(Gtk.ScrolledWindow):
 
                 state_ref: dict[str, Any] = {"modes_for_res": [], "scales_for_mode": [1.0]}
 
-                def _sync_rates_and_scales(*_a: Any, rm=res_map, rl=res_list, rr_c=rr_row, sc_c=scale_row, rc=res_row, sref=state_ref, init_id=cur_mode_id, init_sc=mon.get("scale", 1.0)) -> None:
+                def _sync_scales_for_rate(*_a: Any, rr_c=rr_row, sc_c=scale_row, sref=state_ref, init_sc=mon.get("scale", 1.0)) -> None:
+                    was_syncing = self._syncing_controls
+                    self._syncing_controls = True
+                    try:
+                        m_list = sref["modes_for_res"]
+                        m_idx = int(rr_c.get_selected())
+                        chosen_m = m_list[m_idx] if 0 <= m_idx < len(m_list) else None
+                        prev_scales = sref.get("scales_for_mode") or [1.0]
+                        prev_idx = int(sc_c.get_selected())
+                        target_sc = (
+                            prev_scales[prev_idx]
+                            if (not was_syncing and 0 <= prev_idx < len(prev_scales))
+                            else float(init_sc)
+                        )
+                        scales = chosen_m["scales"] if chosen_m else [1.0]
+                        sref["scales_for_mode"] = scales
+                        sc_labels = [f"{int(round(s * 100))}%" for s in scales]
+                        sc_c.set_model(Gtk.StringList.new(sc_labels))
+                        sc_idx = min(range(len(scales)), key=lambda j: abs(scales[j] - target_sc)) if scales else 0
+                        sc_c.set_selected(sc_idx)
+                    finally:
+                        self._syncing_controls = was_syncing
+                    if not was_syncing:
+                        self._set_dirty(True)
+
+                def _sync_rates_and_scales(*_a: Any, rm=res_map, rl=res_list, rr_c=rr_row, rc=res_row, sref=state_ref, init_id=cur_mode_id, sync_sc=_sync_scales_for_rate) -> None:
                     was_syncing = self._syncing_controls
                     self._syncing_controls = True
                     try:
@@ -229,14 +262,7 @@ class DisplayPage(Gtk.ScrolledWindow):
                         rr_c.set_model(Gtk.StringList.new(rr_labels))
                         m_idx = next((idx for idx, m in enumerate(m_list) if m["id"] == init_id), 0)
                         rr_c.set_selected(m_idx)
-
-                        chosen_m = m_list[m_idx] if m_list else None
-                        scales = chosen_m["scales"] if chosen_m else [1.0]
-                        sref["scales_for_mode"] = scales
-                        sc_labels = [f"{int(round(s * 100))}%" for s in scales]
-                        sc_c.set_model(Gtk.StringList.new(sc_labels))
-                        sc_idx = min(range(len(scales)), key=lambda j: abs(scales[j] - float(init_sc))) if scales else 0
-                        sc_c.set_selected(sc_idx)
+                        sync_sc()
                     finally:
                         self._syncing_controls = was_syncing
                     if not was_syncing:
@@ -244,7 +270,7 @@ class DisplayPage(Gtk.ScrolledWindow):
 
                 _sync_rates_and_scales()
                 res_row.connect("notify::selected", _sync_rates_and_scales)
-                rr_row.connect("notify::selected", self._on_control_changed)
+                rr_row.connect("notify::selected", _sync_scales_for_rate)
                 scale_row.connect("notify::selected", self._on_control_changed)
                 ori_row.connect("notify::selected", self._on_control_changed)
 
