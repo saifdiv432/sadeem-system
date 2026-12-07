@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:2.1.4}
+Version:        %{?pkg_version}%{!?pkg_version:2.1.5}
 Release:        1
 Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later

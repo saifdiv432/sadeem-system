@@ -1159,6 +1159,35 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
         self.assertIn("Name:           sadeem-system", spec_txt)
         self.assertNotIn("usr/lib/systemd", spec_txt)
 
+    def test_extra_locales_full_key_parity_and_placeholders(self):
+        import re
+        from locale_packs import EXTRA_LOCALES
+
+        en_base = TRANSLATIONS["en"]
+        en_keys = set(en_base.keys())
+        ph_re = re.compile(r"\{[a-zA-Z0-9_]+\}")
+        expected_langs = ("fr", "es", "de", "tr", "ru", "pt", "it", "zh")
+        self.assertEqual(set(EXTRA_LOCALES.keys()), set(expected_langs))
+
+        for lang_code in expected_langs:
+            pack = EXTRA_LOCALES[lang_code]
+            self.assertEqual(set(pack.keys()), en_keys, f"Missing or extra keys in EXTRA_LOCALES[{lang_code!r}]")
+            for k, en_val in en_base.items():
+                tr_val = pack[k]
+                if isinstance(en_val, list):
+                    self.assertIsInstance(tr_val, list, f"{lang_code}.{k} must be a list")
+                    self.assertEqual(len(tr_val), len(en_val), f"{lang_code}.{k} list length mismatch")
+                    for idx, elem in enumerate(tr_val):
+                        self.assertTrue(isinstance(elem, str) and bool(elem.strip()), f"Empty item in {lang_code}.{k}[{idx}]")
+                else:
+                    self.assertIsInstance(tr_val, str, f"{lang_code}.{k} must be a str")
+                    self.assertTrue(bool(tr_val.strip()), f"Empty translation for {lang_code}.{k}")
+                    self.assertEqual(
+                        set(ph_re.findall(tr_val)),
+                        set(ph_re.findall(en_val)),
+                        f"Placeholder mismatch in {lang_code}.{k}",
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
