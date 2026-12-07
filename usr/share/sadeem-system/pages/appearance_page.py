@@ -29,7 +29,7 @@ from backends.theme_backend import (
     write_theme_files,
 )
 from i18n import t
-from illustrations import build_visual_option_button
+from illustrations import build_visual_option_button, invalidate_accent_cache
 from utils import (
     SignalRegistry,
     atomic_write_bytes,
@@ -393,6 +393,7 @@ class AppearancePage(Gtk.Box):
 
         if not is_init:
             write_theme_files(pal)
+            invalidate_accent_cache()
             self._notify(t("colors_toast_applied"))
 
     def _populate_wallpapers_async(self) -> None:

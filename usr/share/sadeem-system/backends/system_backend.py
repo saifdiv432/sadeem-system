@@ -305,8 +305,8 @@ def _format_disk_tag(disk: dict[str, Any]) -> str:
     model = str(disk.get("model") or "").strip()
 
     gb = size_bytes / (1000 ** 3)
-    if gb >= 1050:
-        cap = f"{gb / 1000:.2f} TB".rstrip("0").rstrip(".")
+    if gb >= 1000:
+        cap = f"{gb / 1000:.2f}".rstrip("0").rstrip(".") + " TB"
     else:
         cap = f"{gb:.0f} GB"
 

@@ -678,6 +678,15 @@ def build_menu_page(
     bind_spin_row(settings, "menu-height", height_row, 380, 1020, syncing=syncing, signals=signals)
     grp_app.add(height_row)
 
+    def _sync_dim_sensitivity(*_a: Any) -> None:
+        is_full = gsettings_has_key(settings, "menu-layout") and settings.get_string("menu-layout") == "fullscreen"
+        width_row.set_sensitive(not is_full)
+        height_row.set_sensitive(not is_full)
+
+    _sync_dim_sensitivity()
+    if gsettings_has_key(settings, "menu-layout"):
+        signals.connect(settings, "changed::menu-layout", _sync_dim_sensitivity)
+
     raw_sizes = t("menu_icon_sizes")
     size_labels = [str(s) for s in raw_sizes[:5]] if isinstance(raw_sizes, list) and len(raw_sizes) >= 5 else ["XS", "S", "M", "L", "XL"]
     icon_row = Adw.ComboRow(title=t("menu_icon_size_title"), subtitle=t("menu_icon_size_desc"), model=Gtk.StringList.new(size_labels))

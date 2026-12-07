@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Callable
+import weakref
+from typing import Any, Callable, Optional
 
 import gi
 
@@ -34,16 +35,32 @@ _CURSOR_SVG = (
 )
 
 
-def _palette() -> tuple[bool, str]:
-    sm = Adw.StyleManager.get_default()
-    is_dark = bool(sm.get_dark()) if sm is not None else True
+_ACCENT_CACHE: dict[str, Optional[str]] = {"value": None}
+
+
+def invalidate_accent_cache() -> None:
+    """Clear cached accent color so the next render re-reads user theme CSS."""
+    _ACCENT_CACHE["value"] = None
+
+
+def _cached_accent_color() -> str:
+    cached = _ACCENT_CACHE["value"]
+    if cached is not None:
+        return cached
     try:
         acc = detect_current_color() or "#7a1c33"
     except Exception:
         acc = "#7a1c33"
     if not acc.startswith("#") or len(acc) != 7:
         acc = "#7a1c33"
-    return is_dark, acc
+    _ACCENT_CACHE["value"] = acc
+    return acc
+
+
+def _palette() -> tuple[bool, str]:
+    sm = Adw.StyleManager.get_default()
+    is_dark = bool(sm.get_dark()) if sm is not None else True
+    return is_dark, _cached_accent_color()
 
 
 def _ease_wave(phase: float) -> float:
@@ -560,33 +577,83 @@ _RENDERERS: dict[str, Callable[[float, bool, str], str]] = {
 }
 
 
-def _svg_texture(kind: str, phase: float) -> Gdk.Texture:
-    svg_bytes = render_illustration_svg(kind, phase=phase).encode("utf-8")
+def _svg_texture(
+    kind: str,
+    phase: float,
+    *,
+    dark: bool | None = None,
+    accent: str | None = None,
+) -> Gdk.Texture:
+    svg_bytes = render_illustration_svg(kind, phase=phase, dark=dark, accent=accent).encode("utf-8")
     return Gdk.Texture.new_from_bytes(GLib.Bytes.new(svg_bytes))
 
 
 def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str) -> None:
-    state: dict[str, Any] = {"timer": 0, "phase": 0.0}
+    init_dark, init_acc = _palette()
+    state: dict[str, Any] = {
+        "timer": 0,
+        "phase": 0.0,
+        "dark": init_dark,
+        "accent": init_acc,
+        "sm_ids": [],
+    }
+    pic_ref = weakref.ref(pic)
 
-    def _refresh(ph: float) -> None:
+    def _refresh(ph: float, *, reload_palette: bool = False) -> None:
+        target = pic_ref()
+        if target is None:
+            return
+        if reload_palette:
+            invalidate_accent_cache()
+            state["dark"], state["accent"] = _palette()
         try:
-            pic.set_paintable(_svg_texture(kind, ph))
+            target.set_paintable(_svg_texture(kind, ph, dark=state["dark"], accent=state["accent"]))
         except Exception:
             pass
 
-    def _stop() -> None:
+    def _stop(*, reset_frame: bool = True) -> None:
         tid = state["timer"]
         if tid:
-            GLib.source_remove(tid)
+            try:
+                GLib.source_remove(tid)
+            except Exception:
+                pass
             state["timer"] = 0
         state["phase"] = 0.0
-        _refresh(0.0)
+        if reset_frame:
+            _refresh(0.0)
+
+    def _disconnect_sm() -> None:
+        sm_ref = Adw.StyleManager.get_default()
+        if sm_ref is not None and state["sm_ids"]:
+            for sid in state["sm_ids"]:
+                try:
+                    sm_ref.disconnect(sid)
+                except Exception:
+                    pass
+        state["sm_ids"].clear()
+
+    def _connect_sm(*_a: Any) -> None:
+        sm_ref = Adw.StyleManager.get_default()
+        if sm_ref is None or state["sm_ids"]:
+            return
+        state["sm_ids"].append(
+            sm_ref.connect("notify::dark", lambda *_a: _refresh(state["phase"], reload_palette=True))
+        )
+        state["sm_ids"].append(
+            sm_ref.connect("notify::accent-color", lambda *_a: _refresh(state["phase"], reload_palette=True))
+        )
+
+    def _cleanup(*_a: Any) -> None:
+        _stop(reset_frame=False)
+        _disconnect_sm()
 
     def _tick() -> bool:
-        if not state["timer"]:
+        if not state["timer"] or pic_ref() is None:
+            state["timer"] = 0
             return False
         state["phase"] = (state["phase"] + 0.055) % 1.0
-        _refresh(state["phase"])
+        _refresh(state["phase"], reload_palette=False)
         return True
 
     def _on_enter(*_a: Any) -> None:
@@ -594,19 +661,17 @@ def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str
             state["timer"] = GLib.timeout_add(70, _tick)
 
     def _on_leave(*_a: Any) -> None:
-        _stop()
+        _stop(reset_frame=True)
 
     motion = Gtk.EventControllerMotion.new()
     motion.connect("enter", _on_enter)
     motion.connect("leave", _on_leave)
     host_widget.add_controller(motion)
-    host_widget.connect("unmap", lambda *_a: _stop())
-    host_widget.connect("unrealize", lambda *_a: _stop())
-
-    sm = Adw.StyleManager.get_default()
-    if sm is not None:
-        sm.connect("notify::dark", lambda *_a: _refresh(state["phase"]))
-        sm.connect("notify::accent-color", lambda *_a: _refresh(state["phase"]))
+    host_widget.connect("realize", _connect_sm)
+    host_widget.connect("unmap", lambda *_a: _stop(reset_frame=True))
+    host_widget.connect("unrealize", _cleanup)
+    host_widget.connect("destroy", _cleanup)
+    _connect_sm()
 
 
 def build_illustration_widget(

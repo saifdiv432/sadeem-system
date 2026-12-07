@@ -35,6 +35,7 @@ from utils import (
     parse_cli_details,
     safe_icon,
     setup_icon_theme,
+    shutdown_bg_executor,
 )
 
 APP_ID = "org.sadeem.System"
@@ -336,6 +337,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
 
         self.set_active_tab(initial_tab)
         self.connect("close-request", self._on_close_request)
+        self.connect("destroy", self._on_window_destroy)
 
     def _setup_css(self) -> None:
         display = Gdk.Display.get_default()
@@ -633,6 +635,12 @@ class SadeemSettingsApp(Adw.Application):
 
         self.window.present()
         return 0
+
+    def do_shutdown(self) -> None:
+        if self.window is not None:
+            self.window._signals.cleanup()
+        shutdown_bg_executor(wait=False)
+        Adw.Application.do_shutdown(self)
 
 
 def redirect_check_background(argv: Optional[list[str]] = None) -> int:

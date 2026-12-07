@@ -48,7 +48,9 @@ class SoundPage(Gtk.ScrolledWindow):
         self._cards: dict[str, dict[str, Any]] = {}
         self._cur_profiles: list[dict[str, Any]] = []
         self._cur_card_name: str = ""
+        self._unclamped_out_vol: Optional[int] = None
         self._app_rows: list[Gtk.Widget] = []
+        self._app_adjs: list[Gtk.Adjustment] = []
 
         clamp = Adw.Clamp()
         clamp.set_maximum_size(720)
@@ -118,7 +120,7 @@ class SoundPage(Gtk.ScrolledWindow):
         self._bal_scale.set_size_request(190, -1)
         self._bal_scale.set_valign(Gtk.Align.CENTER)
         self._bal_scale.add_mark(0.0, Gtk.PositionType.BOTTOM, None)
-        self._bal_scale.connect("value-changed", self._on_out_volume_changed)
+        self._bal_scale.connect("value-changed", self._on_out_balance_changed)
         bal_row = Adw.ActionRow(title=t("snd_out_balance"))
         bal_row.set_activatable(False)
         bal_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -135,7 +137,7 @@ class SoundPage(Gtk.ScrolledWindow):
                 "allow-volume-above-100-percent",
                 overamp_row,
                 signals=signals,
-                on_sync=lambda enabled: self._out_adj.set_upper(150.0 if enabled else 100.0),
+                on_sync=lambda enabled: self._set_overamp_upper(150.0 if enabled else 100.0),
             )
         else:
             overamp_row.set_sensitive(False)
@@ -217,6 +219,7 @@ class SoundPage(Gtk.ScrolledWindow):
             if sinks:
                 self._out_combo.set_selected(s_idx)
                 cur = sinks[s_idx]
+                self._unclamped_out_vol = int(cur["volume"])
                 self._out_scale.set_value(min(self._out_adj.get_upper(), cur["volume"]))
                 self._out_lbl.set_text(f"{cur['volume']}%")
                 self._out_mute_row.set_active(bool(cur["mute"]))
@@ -238,16 +241,19 @@ class SoundPage(Gtk.ScrolledWindow):
         for w in self._app_rows:
             self._apps_grp.remove(w)
         self._app_rows.clear()
+        self._app_adjs.clear()
         if not streams:
             empty = Adw.ActionRow(title=t("snd_apps_empty"))
             empty.set_sensitive(False)
             self._apps_grp.add(empty)
             self._app_rows.append(empty)
         else:
+            app_upper = float(self._out_adj.get_upper())
             for st in streams:
                 r = Adw.ActionRow(title=st["name"] or f"Stream #{st['index']}")
                 r.set_activatable(False)
-                adj = Gtk.Adjustment(value=min(100, st["volume"]), lower=0, upper=100, step_increment=2, page_increment=10)
+                adj = Gtk.Adjustment(value=min(app_upper, float(st["volume"])), lower=0, upper=app_upper, step_increment=2, page_increment=10)
+                self._app_adjs.append(adj)
                 sc = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False)
                 sc.set_size_request(150, -1)
                 sc.set_valign(Gtk.Align.CENTER)
@@ -320,6 +326,11 @@ class SoundPage(Gtk.ScrolledWindow):
         if name:
             self._run_bg(lambda: (set_default_sink(name), GLib.idle_add(lambda: (self._refresh_async(), False)[1])))
 
+    def _set_overamp_upper(self, upper: float) -> None:
+        self._out_adj.set_upper(upper)
+        for adj in self._app_adjs:
+            adj.set_upper(upper)
+
     def _on_out_volume_changed(self, *_args: Any) -> None:
         if self._syncing:
             return
@@ -327,8 +338,23 @@ class SoundPage(Gtk.ScrolledWindow):
         if not name:
             return
         vol = int(round(self._out_scale.get_value()))
+        self._unclamped_out_vol = vol
         bal = float(self._bal_scale.get_value())
         self._out_lbl.set_text(f"{vol}%")
+        self._signals.schedule_debounce(
+            "out-vol",
+            50,
+            lambda n=name, v=vol, b=bal: self._run_bg(lambda: set_sink_volume_and_balance(n, v, b)),
+        )
+
+    def _on_out_balance_changed(self, *_args: Any) -> None:
+        if self._syncing:
+            return
+        name = self._current_sink_name()
+        if not name:
+            return
+        vol = self._unclamped_out_vol if self._unclamped_out_vol is not None else int(round(self._out_scale.get_value()))
+        bal = float(self._bal_scale.get_value())
         self._signals.schedule_debounce(
             "out-vol",
             50,

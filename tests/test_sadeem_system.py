@@ -920,7 +920,7 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
         summary = format_storage_summary(disks, 81 * (1000 ** 3))
         self.assertIn("1.13 TB", summary)
         self.assertIn("128 GB NVMe", summary)
-        self.assertIn("1000 GB Toshiba", summary)
+        self.assertIn("1 TB Toshiba", summary)
         self.assertIn("81 GB free", summary)
 
         for lang_code in ("en", "ar"):
@@ -1054,6 +1054,110 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
 
         # 8. Open saved Wi-Fi QR formatting treats '-' / 'none' as nopass
         self.assertEqual(format_wifi_qr_payload("OpenCafe", "", "-"), "WIFI:T:nopass;S:OpenCafe;;")
+
+    def test_phase2_disk_tag_illustrations_cache_signals_and_spec(self):
+        from backends.system_backend import _format_disk_tag
+        import illustrations
+
+        # 1. _format_disk_tag: >= 1000 GB threshold & rstrip before ' TB'
+        self.assertEqual(_format_disk_tag({"name": "sda", "size_bytes": 1000 * (1000 ** 3), "model": "Samsung SSD"}), "1 TB Samsung")
+        self.assertEqual(_format_disk_tag({"name": "nvme0n1", "size_bytes": 1500 * (1000 ** 3), "model": ""}), "1.5 TB NVMe")
+        self.assertEqual(_format_disk_tag({"name": "sda", "size_bytes": 512 * (1000 ** 3), "model": ""}), "512 GB")
+
+        # 2. illustrations.py: accent cache avoids repeated disk reads
+        illustrations.invalidate_accent_cache()
+        with mock.patch("illustrations.detect_current_color", return_value="#135d66") as det_mock:
+            for _ in range(10):
+                _is_dark, acc = illustrations._palette()
+                self.assertEqual(acc, "#135d66")
+            self.assertEqual(det_mock.call_count, 1)
+            illustrations.invalidate_accent_cache()
+            illustrations._palette()
+            self.assertEqual(det_mock.call_count, 2)
+
+        # 3. illustrations.py: StyleManager signals disconnected cleanly on unrealize without extra render
+        class _FakeSM:
+            def __init__(self):
+                self._next_id = 1
+                self.handlers = {}
+
+            def get_dark(self):
+                return True
+
+            def connect(self, sig, cb):
+                sid = self._next_id
+                self._next_id += 1
+                self.handlers[sid] = (sig, cb)
+                return sid
+
+            def disconnect(self, sid):
+                self.handlers.pop(sid, None)
+
+        class _FakeWidget:
+            def __init__(self):
+                self.signals = {}
+                self.controllers = []
+
+            def add_controller(self, c):
+                self.controllers.append(c)
+
+            def connect(self, sig, cb):
+                self.signals.setdefault(sig, []).append(cb)
+                return len(self.signals[sig])
+
+            def emit_fake(self, sig):
+                for cb in self.signals.get(sig, []):
+                    cb(self)
+
+        class _FakeMotion:
+            def __init__(self):
+                self.callbacks = {}
+
+            def connect(self, sig, cb):
+                self.callbacks[sig] = cb
+
+        fake_sm = _FakeSM()
+        fake_host = _FakeWidget()
+        fake_pic = mock.MagicMock()
+        fake_motion = _FakeMotion()
+        illustrations.invalidate_accent_cache()
+        captured_ticks = []
+
+        def _fake_timeout_add(_ms, fn):
+            captured_ticks.append(fn)
+            return 42
+
+        with mock.patch.object(illustrations.Adw.StyleManager, "get_default", return_value=fake_sm), \
+             mock.patch.object(illustrations.Gtk.EventControllerMotion, "new", return_value=fake_motion), \
+             mock.patch("illustrations.detect_current_color", return_value="#7a1c33") as det_tick_mock, \
+             mock.patch("illustrations._svg_texture", return_value="fake-tex") as tex_mock, \
+             mock.patch.object(illustrations.GLib, "timeout_add", side_effect=_fake_timeout_add), \
+             mock.patch.object(illustrations.GLib, "source_remove") as src_rem_mock:
+            illustrations._attach_hover_animation(fake_host, fake_pic, "theme_dark")
+            self.assertEqual(len(fake_sm.handlers), 2)
+            self.assertEqual(det_tick_mock.call_count, 1)
+
+            # Simulate hover enter & 5 ticks -> zero additional detect_current_color calls
+            fake_motion.callbacks["enter"]()
+            self.assertEqual(len(captured_ticks), 1)
+            for _ in range(5):
+                captured_ticks[0]()
+            self.assertEqual(det_tick_mock.call_count, 1)
+            tex_before = tex_mock.call_count
+            # unrealize must cancel timer & disconnect StyleManager signals WITHOUT rendering a fresh texture
+            fake_host.emit_fake("unrealize")
+            src_rem_mock.assert_called_once_with(42)
+            self.assertEqual(fake_sm.handlers, {})
+            self.assertEqual(tex_mock.call_count, tex_before)
+            self.assertEqual(det_tick_mock.call_count, 1)
+
+        # 4. Broken systemd updater symlink is gone and spec does not package usr/lib/systemd
+        dangling = os.path.join(REPO_ROOT, "usr/lib/systemd/user/timers.target.wants/sadeem-updater-check.timer")
+        self.assertFalse(os.path.lexists(dangling))
+        with open(os.path.join(REPO_ROOT, "sadeem-system.spec"), "r", encoding="utf-8") as fp:
+            spec_txt = fp.read()
+        self.assertIn("Name:           sadeem-system", spec_txt)
+        self.assertNotIn("usr/lib/systemd", spec_txt)
 
 
 if __name__ == "__main__":

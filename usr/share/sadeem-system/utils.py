@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import atexit
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -16,7 +17,21 @@ _BG_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="sadeem-bg")
 
 def submit_bg(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     """Submit a non-UI blocking operation to the shared background ThreadPoolExecutor."""
-    return _BG_EXECUTOR.submit(fn, *args, **kwargs)
+    try:
+        return _BG_EXECUTOR.submit(fn, *args, **kwargs)
+    except RuntimeError:
+        return None
+
+
+def shutdown_bg_executor(*, wait: bool = False) -> None:
+    """Shut down the shared background ThreadPoolExecutor cleanly on app exit."""
+    try:
+        _BG_EXECUTOR.shutdown(wait=wait, cancel_futures=True)
+    except Exception:
+        pass
+
+
+atexit.register(shutdown_bg_executor)
 
 import gi
 

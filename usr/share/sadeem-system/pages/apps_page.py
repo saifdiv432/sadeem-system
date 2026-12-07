@@ -333,10 +333,13 @@ class AppsPage(Gtk.ScrolledWindow):
         ctrl_grp = Adw.PreferencesGroup(title=t("apps_detail_perms"))
         box.append(ctrl_grp)
 
+        dlg_signals = SignalRegistry()
+        dlg_alive = {"open": True}
+
         notif_gs = find_notification_settings_for_app(item["id"])
         if notif_gs is not None:
             nsw = Adw.SwitchRow(title=t("apps_detail_notif"))
-            bind_switch_row(notif_gs, "enable", nsw, signals=self._signals)
+            bind_switch_row(notif_gs, "enable", nsw, signals=dlg_signals)
             ctrl_grp.add(nsw)
 
         if item["is_flatpak"] and item.get("flatpak_id"):
@@ -356,9 +359,20 @@ class AppsPage(Gtk.ScrolledWindow):
 
                 def _w() -> None:
                     ok = set_flatpak_permission(fid, perm_key, want)
-                    GLib.idle_add(lambda: (self._notify(t("apps_flatpak_updated") if ok else t("apps_flatpak_err")), False)[1])
 
-                threading.Thread(target=_w, daemon=True).start()
+                    def _done() -> bool:
+                        if not ok and dlg_alive["open"]:
+                            fp_sync["busy"] = True
+                            try:
+                                sw.set_active(not want)
+                            finally:
+                                fp_sync["busy"] = False
+                        self._notify(t("apps_flatpak_updated") if ok else t("apps_flatpak_err"))
+                        return False
+
+                    GLib.idle_add(_done)
+
+                submit_bg(_w)
 
             net_sw.connect("notify::active", _toggle, "network")
             home_sw.connect("notify::active", _toggle, "home")
@@ -368,6 +382,8 @@ class AppsPage(Gtk.ScrolledWindow):
                 perms = get_flatpak_permissions(fid)
 
                 def _apply() -> bool:
+                    if not dlg_alive["open"]:
+                        return False
                     fp_sync["busy"] = True
                     try:
                         net_sw.set_active(bool(perms.get("network")))
@@ -381,7 +397,7 @@ class AppsPage(Gtk.ScrolledWindow):
 
                 GLib.idle_add(_apply)
 
-            threading.Thread(target=_load_perms, daemon=True).start()
+            submit_bg(_load_perms)
         elif notif_gs is None:
             info_r = _safe_action_row(t("apps_detail_no_perms"))
             info_r.set_sensitive(False)
@@ -411,6 +427,10 @@ class AppsPage(Gtk.ScrolledWindow):
         act_box.append(btn_store)
         box.append(act_box)
 
+        def _cleanup_dlg(*_a: Any) -> None:
+            dlg_alive["open"] = False
+            dlg_signals.cleanup()
+
         if hasattr(Adw, "Dialog"):
             dlg = Adw.Dialog()
             dlg.set_title(item["name"])
@@ -422,11 +442,14 @@ class AppsPage(Gtk.ScrolledWindow):
             sc.set_child(box)
             tb.set_content(sc)
             dlg.set_child(tb)
+            dlg.connect("closed", _cleanup_dlg)
             dlg.present(self._parent_window)
         else:
             legacy = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=item["name"])
             legacy.set_extra_child(box)
             legacy.add_response("close", t("btn_ok"))
+            legacy.connect("response", _cleanup_dlg)
+            legacy.connect("close-request", lambda *_a: (_cleanup_dlg(), False)[1])
             legacy.present()
 
     def _reload_autostart_list(self) -> None:

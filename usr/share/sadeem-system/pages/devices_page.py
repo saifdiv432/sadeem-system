@@ -192,9 +192,11 @@ class DevicesPage(Gtk.Box):
         sdir_row.set_child(sdir_box)
         sdir_grp.add(sdir_row)
 
-        def _sync_natural(*_a: Any) -> None:
+        def _sync_natural(source_gs: Optional[Gio.Settings] = None, *_a: Any) -> None:
             nat = True
-            if tp_gs is not None and gsettings_has_key(tp_gs, "natural-scroll"):
+            if source_gs is not None and gsettings_has_key(source_gs, "natural-scroll"):
+                nat = bool(source_gs.get_boolean("natural-scroll"))
+            elif tp_gs is not None and gsettings_has_key(tp_gs, "natural-scroll"):
                 nat = bool(tp_gs.get_boolean("natural-scroll"))
             elif mouse_gs is not None and gsettings_has_key(mouse_gs, "natural-scroll"):
                 nat = bool(mouse_gs.get_boolean("natural-scroll"))
@@ -207,7 +209,9 @@ class DevicesPage(Gtk.Box):
 
         _sync_natural()
         if tp_gs is not None:
-            self._signals.connect(tp_gs, "changed::natural-scroll", _sync_natural)
+            self._signals.connect(tp_gs, "changed::natural-scroll", lambda gs, _k: _sync_natural(gs))
+        if mouse_gs is not None:
+            self._signals.connect(mouse_gs, "changed::natural-scroll", lambda gs, _k: _sync_natural(gs))
 
         # Touchpad Group
         tp_grp = Adw.PreferencesGroup(title=t("dev_touchpad_grp"))
@@ -215,11 +219,33 @@ class DevicesPage(Gtk.Box):
 
         tp_enable = Adw.SwitchRow(title=t("dev_tp_enable"))
         if tp_gs is not None and gsettings_has_key(tp_gs, "send-events"):
-            tp_enable.set_active(tp_gs.get_string("send-events") == "enabled")
-            tp_enable.connect(
-                "notify::active",
-                lambda r, _p: tp_gs.set_string("send-events", "enabled" if r.get_active() else "disabled"),
-            )
+            tp_guard = {"busy": False}
+
+            def _sync_tp_enable(*_a: Any) -> None:
+                if tp_guard["busy"]:
+                    return
+                tp_guard["busy"] = True
+                try:
+                    want_on = tp_gs.get_string("send-events") == "enabled"
+                    if bool(tp_enable.get_active()) != want_on:
+                        tp_enable.set_active(want_on)
+                finally:
+                    tp_guard["busy"] = False
+
+            def _apply_tp_enable(r: Adw.SwitchRow, _p: Any) -> None:
+                if tp_guard["busy"]:
+                    return
+                tp_guard["busy"] = True
+                try:
+                    new_v = "enabled" if r.get_active() else "disabled"
+                    if tp_gs.get_string("send-events") != new_v:
+                        tp_gs.set_string("send-events", new_v)
+                finally:
+                    tp_guard["busy"] = False
+
+            _sync_tp_enable()
+            tp_enable.connect("notify::active", _apply_tp_enable)
+            self._signals.connect(tp_gs, "changed::send-events", _sync_tp_enable)
         else:
             tp_enable.set_sensitive(False)
         tp_grp.add(tp_enable)
