@@ -152,6 +152,13 @@ class AppearancePage(Gtk.Box):
         self.set_color(detect_current_color(), is_init=True)
         self._populate_wallpapers_async()
 
+    def _select_subtab(self, subtab_name: str) -> bool:
+        if subtab_name in ("style", "themes"):
+            self._tab_bar.set_active_name(subtab_name)
+            self._stack.set_visible_child_name(subtab_name)
+            return True
+        return False
+
     def _wrap_scroll(self, root: Gtk.Widget) -> Gtk.ScrolledWindow:
         sc = Gtk.ScrolledWindow()
         sc.set_vexpand(True)

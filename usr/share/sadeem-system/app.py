@@ -33,6 +33,7 @@ from utils import (
     SignalRegistry,
     open_sadeem_store,
     parse_cli_details,
+    parse_cli_subtab,
     safe_icon,
     setup_icon_theme,
     shutdown_bg_executor,
@@ -304,6 +305,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         app: Adw.Application,
         initial_tab: str = "appearance",
         store_redirect: Optional[str] = None,
+        initial_subtab: Optional[str] = None,
     ) -> None:
         super().__init__(application=app, title=t("app_title"))
         self.set_default_size(1160, 760)
@@ -335,7 +337,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         if store_redirect in ("updates", "drivers"):
             self._show_store_redirect_banner(store_redirect)
 
-        self.set_active_tab(initial_tab)
+        self.set_active_tab(initial_tab, subtab=initial_subtab)
         self.connect("close-request", self._on_close_request)
         self.connect("destroy", self._on_window_destroy)
 
@@ -566,8 +568,8 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
             self._content_title.set_title(t(meta["title_key"]))
             self._content_title.set_subtitle(t(meta["desc_key"]))
 
-    def set_active_tab(self, tab_name: str) -> None:
-        """Select a tab programmatically (handles legacy aliases like 'colors')."""
+    def set_active_tab(self, tab_name: str, subtab: Optional[str] = None) -> None:
+        """Select a tab programmatically (handles legacy aliases like 'colors' and optional subtabs)."""
         norm = "appearance" if tab_name == "colors" else tab_name
         if norm not in self._nav_rows:
             norm = "appearance"
@@ -575,6 +577,11 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         if self._sidebar_list.get_selected_row() is not row:
             self._sidebar_list.select_row(row)
         self._activate_page(norm)
+        if subtab:
+            page_widget = self._built_pages.get(norm)
+            selector = getattr(page_widget, "_select_subtab", None)
+            if callable(selector):
+                selector(subtab)
 
     # Helpers preserved for direct unit testing of Bar/Menu pages with test schemas
     def build_bar_page(self, settings: Any = None) -> Gtk.Widget:
@@ -603,6 +610,7 @@ class SadeemSettingsApp(Adw.Application):
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
         args = command_line.get_arguments()
         tab, redirect_store, autostart = parse_cli_details(args)
+        subtab = parse_cli_subtab(args)
 
         if autostart:
             return 0
@@ -616,6 +624,7 @@ class SadeemSettingsApp(Adw.Application):
 
         setup_icon_theme()
         try:
+            GLib.set_application_name(t("app_title"))
             Gtk.Window.set_default_icon_name(APP_ID)
         except Exception:
             pass
@@ -626,12 +635,13 @@ class SadeemSettingsApp(Adw.Application):
                 self,
                 initial_tab=tab,
                 store_redirect=redirect_store,
+                initial_subtab=subtab,
             )
         else:
             if redirect_store in ("updates", "drivers"):
                 self.window._show_store_redirect_banner(redirect_store)
             else:
-                self.window.set_active_tab(tab)
+                self.window.set_active_tab(tab, subtab=subtab)
 
         self.window.present()
         return 0

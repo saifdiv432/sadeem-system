@@ -1,6 +1,6 @@
-# Sadeem System (نظام سديم)
+# Sadeem Settings (إعدادات سديم)
 
-Unified **GTK4 + Libadwaita** control center for **Sadeem OS**, **Fedora Silverblue (GNOME)**, and **Fedora Kinoite (KDE)**.
+Unified **GTK4 + Libadwaita** settings center for **Sadeem OS** (packaged as `sadeem-system` / `org.sadeem.System`).
 
 ## Features
 

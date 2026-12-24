@@ -213,6 +213,21 @@ def parse_cli_details(args: Optional[Iterable[str]]) -> tuple[str, Optional[str]
     return tab, redirect_store, autostart
 
 
+def parse_cli_subtab(args: Optional[Iterable[str]]) -> Optional[str]:
+    """Parse optional --subtab=X or --subtab X CLI flag for segmented subpages."""
+    argv = list(args or [])
+    for i, arg in enumerate(argv[1:], start=1):
+        if arg.startswith("--subtab="):
+            val = arg.split("=", 1)[1].strip().lower()
+            if val:
+                return val
+        elif arg == "--subtab" and i + 1 < len(argv):
+            val = argv[i + 1].strip().lower()
+            if val:
+                return val
+    return None
+
+
 def parse_sadeem_system_cli_args(args: Optional[Iterable[str]]) -> tuple[str, bool]:
     """Compatibility helper returning (tab_or_store_target, autostart)."""
     tab, redirect_store, autostart = parse_cli_details(args)

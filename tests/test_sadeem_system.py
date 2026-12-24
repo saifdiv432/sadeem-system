@@ -1188,6 +1188,24 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
                         f"Placeholder mismatch in {lang_code}.{k}",
                     )
 
+    def test_v216_hover_animation_survives_gc_and_subtab_cli(self):
+        import gc
+        import illustrations
+        from utils import parse_cli_subtab
+
+        self.assertEqual(parse_cli_subtab(["sadeem-system", "--tab=bar", "--subtab=behavior"]), "behavior")
+        self.assertEqual(parse_cli_subtab(["sadeem-system", "--tab", "menu", "--subtab", "content"]), "content")
+        self.assertIsNone(parse_cli_subtab(["sadeem-system", "--tab=menu"]))
+
+        if _has_display():
+            Adw.init()
+            def _make_btn():
+                b, _pic = illustrations.build_visual_option_button("menu_layout_board", "Board", lambda: None)
+                return b
+            btn = _make_btn()
+            gc.collect()
+            self.assertIsNotNone(getattr(btn, "_sadeem_anim_pic", None))
+
 
 if __name__ == "__main__":
     unittest.main()

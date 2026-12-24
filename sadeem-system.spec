@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:2.1.5}
+Version:        %{?pkg_version}%{!?pkg_version:2.1.6}
 Release:        1
 Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
@@ -62,6 +62,11 @@ gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 %{_datadir}/sadeem-system/
 
 %changelog
+* Thu Dec 24 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.1.6-1
+- Fix hover-animated SVG illustrations stopping after PyGObject GC by holding strong picture reference until widget destroy
+- Add --subtab CLI option for direct navigation to segmented subpages (e.g., --tab=bar --subtab=behavior, --tab=menu --subtab=content)
+- Set localized application name (Sadeem Settings / إعدادات سديم) and add hi/ur/ms/id desktop translations
+
 * Fri Dec 04 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.1.1-1
 - Replace hide-corner-mode and menu-layout ComboRows with interactive animated SVG visual cards in Taskbar & Menu pages (RTL/LTR aware)
 - Remove legacy Zorin label from menu_layout_classic across all 10 languages and highlight selected visual card with burgundy accent border

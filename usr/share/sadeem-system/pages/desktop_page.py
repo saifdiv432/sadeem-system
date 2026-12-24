@@ -562,9 +562,21 @@ def _wrap_segmented_tabs(tabs: list[tuple[str, str, str, Gtk.Widget]]) -> Gtk.Bo
         stack.add_named(child, name)
         bar.add(Adw.Toggle(name=name, label=label, icon_name=icon_name))
 
+    valid_names = {name for name, _, _, _ in tabs}
     if tabs:
         bar.set_active_name(tabs[0][0])
     bar.connect("notify::active-name", lambda g, _p: g.get_active_name() and stack.set_visible_child_name(g.get_active_name()))
+
+    def _select_subtab(subtab_name: str) -> bool:
+        if subtab_name in valid_names:
+            bar.set_active_name(subtab_name)
+            stack.set_visible_child_name(subtab_name)
+            return True
+        return False
+
+    root._select_subtab = _select_subtab  # type: ignore[attr-defined]
+    root._subtab_bar = bar  # type: ignore[attr-defined]
+    root._subtab_stack = stack  # type: ignore[attr-defined]
 
     root.append(bar)
     root.append(stack)

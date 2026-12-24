@@ -98,7 +98,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "Sadeem System ${{ github.ref_name }}"
+          name: "Sadeem Settings ${{ github.ref_name }}"
           generate_release_notes: true
           files: |
             ${{ steps.build_rpm.outputs.rpm_file }}

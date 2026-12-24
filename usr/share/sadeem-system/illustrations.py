@@ -591,16 +591,19 @@ def _svg_texture(
 def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str) -> None:
     init_dark, init_acc = _palette()
     state: dict[str, Any] = {
+        "pic": pic,
         "timer": 0,
         "phase": 0.0,
         "dark": init_dark,
         "accent": init_acc,
         "sm_ids": [],
     }
-    pic_ref = weakref.ref(pic)
+    # Keep a strong Python ref on host_widget until destroy so PyGObject GC
+    # cannot collect the Gtk.Picture wrapper while the C widget is still alive.
+    host_widget._sadeem_anim_pic = pic  # type: ignore[attr-defined]
 
     def _refresh(ph: float, *, reload_palette: bool = False) -> None:
-        target = pic_ref()
+        target = state["pic"]
         if target is None:
             return
         if reload_palette:
@@ -648,8 +651,14 @@ def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str
         _stop(reset_frame=False)
         _disconnect_sm()
 
+    def _on_destroy(*_a: Any) -> None:
+        _cleanup()
+        state["pic"] = None
+        if hasattr(host_widget, "_sadeem_anim_pic"):
+            host_widget._sadeem_anim_pic = None  # type: ignore[attr-defined]
+
     def _tick() -> bool:
-        if not state["timer"] or pic_ref() is None:
+        if not state["timer"] or state["pic"] is None:
             state["timer"] = 0
             return False
         state["phase"] = (state["phase"] + 0.055) % 1.0
@@ -657,8 +666,10 @@ def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str
         return True
 
     def _on_enter(*_a: Any) -> None:
-        if not state["timer"]:
-            state["timer"] = GLib.timeout_add(70, _tick)
+        if not state["timer"] and state["pic"] is not None:
+            state["phase"] = 0.04
+            _refresh(state["phase"], reload_palette=False)
+            state["timer"] = GLib.timeout_add(60, _tick)
 
     def _on_leave(*_a: Any) -> None:
         _stop(reset_frame=True)
@@ -670,7 +681,7 @@ def _attach_hover_animation(host_widget: Gtk.Widget, pic: Gtk.Picture, kind: str
     host_widget.connect("realize", _connect_sm)
     host_widget.connect("unmap", lambda *_a: _stop(reset_frame=True))
     host_widget.connect("unrealize", _cleanup)
-    host_widget.connect("destroy", _cleanup)
+    host_widget.connect("destroy", _on_destroy)
     _connect_sm()
 
 
