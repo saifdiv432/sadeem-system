@@ -363,12 +363,17 @@ def get_saved_wifi_password(uuid_or_name: str, *, runner: Optional[Callable[...,
     """Retrieve stored Wi-Fi pre-shared key via NetworkManager secrets if available."""
     if not uuid_or_name:
         return ""
-    res = run_command(
-        ["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", uuid_or_name],
-        timeout=6,
-        runner=runner,
-        env_c=True,
-    )
+    if runner is None and not has_nmcli():
+        return ""
+    try:
+        res = run_command(
+            ["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", uuid_or_name],
+            timeout=6,
+            runner=runner,
+            env_c=True,
+        )
+    except Exception:
+        return ""
     if res.returncode != 0:
         return ""
     return (res.stdout or "").strip()
