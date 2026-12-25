@@ -236,20 +236,22 @@ def _build_base_matrix(ver: int) -> tuple[list[list[int]], list[list[bool]]]:
 
 def _apply_format_bits(grid: list[list[int]], mask_id: int) -> None:
     n = len(grid)
-    # EC Level L indicator is 0b01
+    # EC Level L indicator is 0b01; ISO/IEC 18004 Fig. 25 places bit 14 (MSB) down to bit 0 (LSB)
     fmt = _bch_format_bits(0b01, mask_id)
+    # Copy 1: top-left around finder pattern
     for i in range(6):
-        bit = (fmt >> i) & 1
-        grid[8][i] = bit
-        grid[n - 1 - i][8] = bit
-    grid[8][7] = (fmt >> 6) & 1
+        grid[8][i] = (fmt >> (14 - i)) & 1
+    grid[8][7] = (fmt >> 8) & 1
     grid[8][8] = (fmt >> 7) & 1
-    grid[7][8] = (fmt >> 8) & 1
-    grid[n - 7][8] = (fmt >> 6) & 1
-    for i in range(9, 15):
-        bit = (fmt >> i) & 1
-        grid[14 - i][8] = bit
-        grid[8][n - 15 + i] = bit
+    grid[7][8] = (fmt >> 6) & 1
+    for i in range(6):
+        grid[5 - i][8] = (fmt >> (5 - i)) & 1
+
+    # Copy 2: bottom-left vertical (bits 14..8) and top-right horizontal (bits 7..0)
+    for i in range(7):
+        grid[n - 1 - i][8] = (fmt >> (14 - i)) & 1
+    for i in range(8):
+        grid[8][n - 8 + i] = (fmt >> (7 - i)) & 1
 
 
 def _mask_cond(mask_id: int, r: int, c: int) -> bool:
@@ -317,9 +319,13 @@ def encode_qr_matrix(text: str) -> list[list[bool]]:
             ver = candidate
             break
     if ver is None:
-        # Truncate gracefully if an extraordinarily long string arrives
+        # Truncate gracefully on UTF-8 character boundaries while preserving WIFI ';;' terminator
         ver = 10
-        payload = payload[:271]
+        if text.startswith("WIFI:") and text.endswith(";;"):
+            body = payload[:-2][:269].decode("utf-8", errors="ignore").encode("utf-8")
+            payload = body + b";;"
+        else:
+            payload = payload[:271].decode("utf-8", errors="ignore").encode("utf-8")
 
     data_cw = _encode_data_codewords(payload, ver)
     final_cw = _interleave_codewords(data_cw, ver)

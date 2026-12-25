@@ -172,6 +172,10 @@ def write_theme_files(pal: dict[str, str]) -> None:
     acc_val = pal["accent_color"]
     hov_val = pal["hover"]
     arr_val = pal["arrow"]
+    r_f, g_f, b_f = hex_to_rgb(hex_val)
+    r_i, g_i, b_i = round(r_f * 255), round(g_f * 255), round(b_f * 255)
+    ar_f, ag_f, ab_f = hex_to_rgb(acc_val)
+    ar_i, ag_i, ab_i = round(ar_f * 255), round(ag_f * 255), round(ab_f * 255)
 
     # 1. ~/.config/gtk-4.0/gtk.css
     atomic_write_text(os.path.expanduser("~/.config/gtk-4.0/gtk.css"), build_live_css(pal))
@@ -248,6 +252,74 @@ stage {{
 .calendar-today {{
   background-color: {hex_val} !important;
   color: {fg_val} !important;
+}}
+
+/* Dynamic Sadeem Bar & Sadeem Menu accent integration */
+.sadeem-bar-light .sadeem-bar-ind-focused {{
+  background-color: {hex_val} !important;
+}}
+
+.sadeem-bar-preview-popup-light .sadeem-bar-preview-card-focused {{
+  border: 1.5px solid {hex_val} !important;
+  background-color: rgba({r_i}, {g_i}, {b_i}, 0.10) !important;
+}}
+
+.sadeem-surface-light .sadeem-menu-letter-header {{
+  color: {hex_val} !important;
+}}
+
+.sadeem-menu-primary-btn,
+.sadeem-context-size-chip-active {{
+  background-color: {hex_val} !important;
+  color: {fg_val} !important;
+  border-color: rgba({ar_i}, {ag_i}, {ab_i}, 0.72) !important;
+}}
+
+.sadeem-group-overflow-badge,
+.sadeem-drag-ghost {{
+  background-color: rgba({r_i}, {g_i}, {b_i}, 0.86) !important;
+  color: {fg_val} !important;
+}}
+
+.sadeem-menu-icon-btn:hover,
+.sadeem-menu-icon-btn:focus,
+.sadeem-menu-letter-btn:hover,
+.sadeem-menu-letter-btn:focus,
+.sadeem-menu-strip-row:hover,
+.sadeem-menu-search-row-item:hover,
+.sadeem-menu-search-row-item:focus,
+.sadeem-menu-result-selected,
+.sadeem-menu-footer-btn:hover,
+.sadeem-menu-footer-btn:focus,
+.sadeem-menu-power-btn:hover,
+.sadeem-menu-power-btn:focus,
+.sadeem-tile-btn:hover,
+.sadeem-tile-btn:focus,
+.sadeem-group-modal-tile:hover,
+.sadeem-menu-sidebar-row:hover {{
+  background-color: rgba({r_i}, {g_i}, {b_i}, 0.24) !important;
+  border-color: rgba({ar_i}, {ag_i}, {ab_i}, 0.50) !important;
+}}
+
+.sadeem-menu-icon-btn-active,
+.sadeem-jump-letter-btn:hover,
+.sadeem-jump-letter-btn:focus,
+.sadeem-group-slot-app:hover,
+.sadeem-group-overflow-slot:hover,
+.sadeem-group-action-btn:hover,
+.sadeem-context-item:hover,
+.sadeem-context-item:focus,
+.sadeem-context-size-chip:hover,
+.sadeem-tile-drop-folder {{
+  background-color: rgba({r_i}, {g_i}, {b_i}, 0.30) !important;
+  border-color: rgba({ar_i}, {ag_i}, {ab_i}, 0.62) !important;
+}}
+
+.sadeem-menu-search-entry.sadeem-search-active,
+.sadeem-group-drop-active,
+.sadeem-drop-preview-slot {{
+  background-color: rgba({r_i}, {g_i}, {b_i}, 0.16) !important;
+  border-color: rgba({ar_i}, {ag_i}, {ab_i}, 0.72) !important;
 }}
 """
     atomic_write_text(

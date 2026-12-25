@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
+import subprocess
+import tempfile
 from typing import Any, Callable, Optional
 
 from utils import run_command
@@ -188,11 +191,84 @@ def list_ethernet_devices(*, runner: Optional[Callable[..., Any]] = None) -> lis
     return parse_nmcli_ethernet_devices(res.stdout or "")
 
 
+def generate_hotspot_password(length: int = 12) -> str:
+    """Generate a strong random ASCII passphrase for Wi-Fi Hotspot (never a hardcoded default)."""
+    alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(max(8, int(length))))
+
+
+def get_or_create_hotspot_password(*, runner: Optional[Callable[..., Any]] = None) -> str:
+    """Return existing saved Hotspot PSK if valid, otherwise generate a fresh random passphrase."""
+    existing = get_saved_wifi_password("Hotspot", runner=runner)
+    if existing and len(existing) >= 8 and existing != "Sadeem1234":
+        return existing
+    return generate_hotspot_password(12)
+
+
+def _nmcli_set_psk_stdin(con_id: str, password: str, *, runner: Optional[Callable[..., Any]] = None) -> tuple[bool, str]:
+    """Set 802-11-wireless-security.psk via nmcli interactive stdin so secrets never appear in argv."""
+    if any(ch in password for ch in ("\n", "\r", "\0")):
+        return False, "Password contains invalid control characters"
+    if runner is not None:
+        res = run_command(
+            ["nmcli", "connection", "modify", "--", con_id, "802-11-wireless-security.psk", password],
+            timeout=10,
+            runner=runner,
+            env_c=True,
+        )
+        return res.returncode == 0, (res.stderr or res.stdout or "").strip()
+    env = dict(os.environ)
+    env["LC_ALL"] = "C"
+    script = f"set 802-11-wireless-security.key-mgmt wpa-psk\nset 802-11-wireless-security.psk {password}\nsave persistent\nquit\n"
+    res = subprocess.run(
+        ["nmcli", "connection", "edit", con_id],
+        input=script,
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+        env=env,
+    )
+    return res.returncode == 0, (res.stderr or res.stdout or "").strip()
+
+
 def connect_wifi(ssid: str, password: Optional[str] = None, *, runner: Optional[Callable[..., Any]] = None) -> tuple[bool, str]:
     clean_ssid = (ssid or "").strip()
     if not clean_ssid:
         return False, "Empty SSID"
-    cmd = ["nmcli", "device", "wifi", "connect", clean_ssid]
+    if password and any(ch in password for ch in ("\n", "\r", "\0")):
+        return False, "Invalid password characters"
+    if password and runner is None:
+        # Avoid exposing Wi-Fi password in /proc/<pid>/cmdline via temporary 0600 passwd-file
+        with tempfile.TemporaryDirectory(prefix="sadeem-nm-") as td:
+            os.chmod(td, 0o700)
+            pf = os.path.join(td, "passwd")
+            fd = os.open(pf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"802-11-wireless-security.psk:{password}\n")
+            add_res = run_command(
+                [
+                    "nmcli", "connection", "add",
+                    "type", "wifi",
+                    "con-name", clean_ssid,
+                    "ssid", clean_ssid,
+                    "wifi-sec.key-mgmt", "wpa-psk",
+                ],
+                timeout=12,
+                env_c=True,
+            )
+            if add_res.returncode == 0:
+                ok_psk, err_psk = _nmcli_set_psk_stdin(clean_ssid, password)
+                if not ok_psk:
+                    run_command(["nmcli", "connection", "delete", clean_ssid], timeout=8, env_c=True)
+                    return False, err_psk
+                up_res = run_command(
+                    ["nmcli", "connection", "up", "id", clean_ssid, "passwd-file", pf],
+                    timeout=25,
+                    env_c=True,
+                )
+                return up_res.returncode == 0, (up_res.stderr or up_res.stdout or "").strip()
+    cmd = ["nmcli", "device", "wifi", "connect"] + (["--", clean_ssid] if clean_ssid.startswith("-") else [clean_ssid])
     if password:
         cmd.extend(["password", password])
     res = run_command(cmd, timeout=25, runner=runner, env_c=True)
@@ -210,7 +286,29 @@ def connect_hidden_wifi(
     clean_ssid = (ssid or "").strip()
     if not clean_ssid:
         return False, "Empty SSID"
-    cmd = ["nmcli", "device", "wifi", "connect", clean_ssid, "hidden", "yes"]
+    if password and any(ch in password for ch in ("\n", "\r", "\0")):
+        return False, "Invalid password characters"
+    if security and security != "none" and password and runner is None:
+        add_res = run_command(
+            [
+                "nmcli", "connection", "add",
+                "type", "wifi",
+                "con-name", clean_ssid,
+                "ssid", clean_ssid,
+                "802-11-wireless.hidden", "yes",
+                "wifi-sec.key-mgmt", "wpa-psk",
+            ],
+            timeout=12,
+            env_c=True,
+        )
+        if add_res.returncode == 0:
+            ok_psk, err_psk = _nmcli_set_psk_stdin(clean_ssid, password)
+            if not ok_psk:
+                run_command(["nmcli", "connection", "delete", clean_ssid], timeout=8, env_c=True)
+                return False, err_psk
+            up_res = run_command(["nmcli", "connection", "up", "id", clean_ssid], timeout=25, env_c=True)
+            return up_res.returncode == 0, (up_res.stderr or up_res.stdout or "").strip()
+    cmd = ["nmcli", "device", "wifi", "connect"] + (["--", clean_ssid] if clean_ssid.startswith("-") else [clean_ssid]) + ["hidden", "yes"]
     if security and security != "none" and password:
         cmd.extend(["password", password])
     res = run_command(cmd, timeout=25, runner=runner, env_c=True)
@@ -525,11 +623,38 @@ def is_hotspot_active(*, runner: Optional[Callable[..., Any]] = None) -> bool:
     return "Hotspot" in [ln.strip() for ln in (res.stdout or "").splitlines()]
 
 
-def start_hotspot(ssid: str = "Sadeem-Hotspot", password: str = "Sadeem1234", *, runner: Optional[Callable[..., Any]] = None) -> tuple[bool, str]:
+def start_hotspot(ssid: str = "Sadeem-Hotspot", password: Optional[str] = None, *, runner: Optional[Callable[..., Any]] = None) -> tuple[bool, str]:
     clean_ssid = (ssid or "Sadeem-Hotspot").strip()
-    clean_pw = (password or "Sadeem1234").strip()
+    clean_pw = (password if password is not None else get_or_create_hotspot_password(runner=runner)).strip()
     if len(clean_pw) < 8:
         return False, "Hotspot password must be at least 8 characters"
+    if any(ch in clean_pw for ch in ("\n", "\r", "\0")):
+        return False, "Hotspot password contains invalid characters"
+    if runner is None:
+        # Create/update Hotspot profile without passing PSK on CLI argv
+        run_command(["nmcli", "connection", "delete", "Hotspot"], timeout=8, env_c=True)
+        add_res = run_command(
+            [
+                "nmcli", "connection", "add",
+                "type", "wifi",
+                "ifname", "*",
+                "con-name", "Hotspot",
+                "autoconnect", "no",
+                "ssid", clean_ssid,
+                "802-11-wireless.mode", "ap",
+                "802-11-wireless.band", "bg",
+                "ipv4.method", "shared",
+                "wifi-sec.key-mgmt", "wpa-psk",
+            ],
+            timeout=12,
+            env_c=True,
+        )
+        if add_res.returncode == 0:
+            ok_psk, err_psk = _nmcli_set_psk_stdin("Hotspot", clean_pw)
+            if not ok_psk:
+                return False, err_psk
+            up_res = run_command(["nmcli", "connection", "up", "Hotspot"], timeout=20, env_c=True)
+            return up_res.returncode == 0, (up_res.stderr or up_res.stdout or "").strip()
     res = run_command(
         ["nmcli", "device", "wifi", "hotspot", "con-name", "Hotspot", "ssid", clean_ssid, "password", clean_pw],
         timeout=20,

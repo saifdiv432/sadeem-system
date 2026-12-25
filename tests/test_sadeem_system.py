@@ -1018,11 +1018,14 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
         p_host_ro = parse_flatpak_effective_permissions("[Context]\nfilesystems=host:ro;\n")
         self.assertTrue(p_host_ro["home"])
         p_neg = parse_flatpak_effective_permissions(
-            "[Context]\nshared=network;!network;\ndevices=dri;!dri;\nfilesystems=host;!home;\n"
+            "[Context]\nshared=network;!network;\ndevices=dri;!dri;\nfilesystems=home;!home;\n"
         )
         self.assertFalse(p_neg["network"])
         self.assertFalse(p_neg["gpu"])
         self.assertFalse(p_neg["home"])
+        # host still exposes $HOME even when !home is present
+        p_host_neg_home = parse_flatpak_effective_permissions("[Context]\nfilesystems=host;!home;\n")
+        self.assertTrue(p_host_neg_home["home"])
         p_neg_host = parse_flatpak_effective_permissions("[Context]\nfilesystems=host:rw;!host;\n")
         self.assertFalse(p_neg_host["home"])
 

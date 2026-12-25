@@ -21,6 +21,10 @@ SADEEM_CORE_LOCALES: list[tuple[str, str]] = [
     ("pt_BR.UTF-8", "Português (Brasil)"),
     ("it_IT.UTF-8", "Italiano (Italia)"),
     ("zh_CN.UTF-8", "简体中文 (中国)"),
+    ("hi_IN.UTF-8", "हिन्दी (भारत)"),
+    ("ur_PK.UTF-8", "اردو (پاکستان)"),
+    ("ms_MY.UTF-8", "Bahasa Melayu (Malaysia)"),
+    ("id_ID.UTF-8", "Bahasa Indonesia (Indonesia)"),
 ]
 
 

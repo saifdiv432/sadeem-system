@@ -21,6 +21,7 @@ from backends.network_backend import (
     disconnect_wifi_ssid,
     forget_connection,
     get_active_dns_preset,
+    get_or_create_hotspot_password,
     get_radio_states,
     get_wifi_connection_details,
     has_nmcli,
@@ -144,7 +145,7 @@ class NetworkPage(Gtk.ScrolledWindow):
         hs_grp.add(self._hs_ssid_row)
 
         self._hs_pass_row = Adw.PasswordEntryRow(title=t("net_hotspot_pass"))
-        self._hs_pass_row.set_text("Sadeem1234")
+        self._hs_pass_row.set_text(get_or_create_hotspot_password())
         hs_grp.add(self._hs_pass_row)
 
         # 6. Quick DNS Switcher
@@ -831,7 +832,10 @@ class NetworkPage(Gtk.ScrolledWindow):
         want = bool(sw.get_active())
         if want:
             ssid = self._hs_ssid_row.get_text().strip() or "Sadeem-Hotspot"
-            pw = self._hs_pass_row.get_text().strip() or "Sadeem1234"
+            pw = self._hs_pass_row.get_text().strip()
+            if len(pw) < 8:
+                pw = get_or_create_hotspot_password()
+                self._hs_pass_row.set_text(pw)
             self._run_bg(lambda: start_hotspot(ssid, pw), toast=t("net_hotspot_started"))
         else:
             self._run_bg(stop_hotspot, toast=t("net_hotspot_stopped"))

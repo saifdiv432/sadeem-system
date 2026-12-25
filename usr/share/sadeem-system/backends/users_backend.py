@@ -137,6 +137,8 @@ def set_user_password_stdin(
     clean_user = validate_username(username)
     if not password:
         return False, "Empty password"
+    if any(ch in password for ch in ("\n", "\r", "\0")):
+        return False, "Password cannot contain newline or null characters"
     run_fn = runner or subprocess.run
     payload = f"{clean_user}:{password}\n"
     res = run_fn(
@@ -159,26 +161,53 @@ def create_local_user(
     bus: Optional[Any] = None,
     runner: Optional[Callable[..., Any]] = None,
 ) -> tuple[bool, str]:
-    """Create local user via AccountsService D-Bus and optionally set password via stdin."""
+    """Create local user via AccountsService D-Bus and atomically set password (rolling back on failure)."""
     clean_user = validate_username(username)
     clean_real = (real_name or "").strip() or clean_user
+    if password and any(ch in password for ch in ("\n", "\r", "\0")):
+        return False, "Password cannot contain newline or null characters"
+    created_path = ""
     try:
         conn = bus or _accounts_bus()
         acc = Gio.DBusProxy.new_sync(
             conn, Gio.DBusProxyFlags.NONE, None, "org.freedesktop.Accounts", "/org/freedesktop/Accounts", "org.freedesktop.Accounts", None
         )
-        acc.call_sync(
+        ret = acc.call_sync(
             "CreateUser",
             GLib.Variant("(ssi)", (clean_user, clean_real, 1 if is_admin else 0)),
             Gio.DBusCallFlags.NONE,
             15000,
             None,
         )
+        if ret is not None:
+            unpacked = ret.unpack()
+            if unpacked:
+                created_path = str(unpacked[0])
     except Exception as exc:
         return False, str(exc)
 
     if password:
-        return set_user_password_stdin(clean_user, password, runner=runner)
+        ok_pw, err_pw = set_user_password_stdin(clean_user, password, runner=runner)
+        if not ok_pw:
+            # Roll back orphaned passwordless user account if step 2 fails or is cancelled
+            try:
+                uid_to_del = None
+                if created_path:
+                    uproxy = _user_proxy(created_path, bus=conn)
+                    uid_var = uproxy.get_cached_property("Uid")
+                    if uid_var is not None:
+                        uid_to_del = int(uid_var.unpack())
+                if uid_to_del and uid_to_del > 0:
+                    acc.call_sync(
+                        "DeleteUser",
+                        GLib.Variant("(xb)", (uid_to_del, True)),
+                        Gio.DBusCallFlags.NONE,
+                        10000,
+                        None,
+                    )
+            except Exception:
+                pass
+            return False, err_pw
     return True, ""
 
 
@@ -219,11 +248,38 @@ def get_rdp_enabled() -> tuple[bool, bool]:
     return True, bool(gs.get_boolean("enable"))
 
 
+def _ensure_rdp_tls_certificate() -> None:
+    """Ensure GNOME Remote Desktop has a TLS keypair configured before enabling RDP."""
+    grd_dir = os.path.expanduser("~/.local/share/gnome-remote-desktop")
+    cert_path = os.path.join(grd_dir, "rdp-tls.crt")
+    key_path = os.path.join(grd_dir, "rdp-tls.key")
+    if not (os.path.isfile(cert_path) and os.path.isfile(key_path)):
+        os.makedirs(grd_dir, mode=0o700, exist_ok=True)
+        run_command(
+            [
+                "openssl", "req", "-new", "-x509", "-days", "3650", "-nodes",
+                "-subj", "/CN=Sadeem-RDP",
+                "-out", cert_path, "-keyout", key_path,
+            ],
+            timeout=15,
+            env_c=True,
+        )
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            pass
+    if os.path.isfile(cert_path) and os.path.isfile(key_path):
+        run_command(["grdctl", "rdp", "set-tls-cert", cert_path], timeout=6, env_c=True)
+        run_command(["grdctl", "rdp", "set-tls-key", key_path], timeout=6, env_c=True)
+
+
 def set_rdp_enabled(enabled: bool, *, runner: Optional[Callable[..., Any]] = None) -> bool:
     gs = open_gsettings("org.gnome.desktop.remote-desktop.rdp")
     if gs is None:
         return False
     prev = bool(gs.get_boolean("enable"))
+    if enabled and runner is None:
+        _ensure_rdp_tls_certificate()
     gs.set_boolean("enable", bool(enabled))
     res = run_command(
         ["systemctl", "--user", "enable" if enabled else "disable", "--now", "gnome-remote-desktop.service"],

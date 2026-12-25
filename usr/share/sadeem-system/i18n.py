@@ -1803,6 +1803,10 @@ def detect_language() -> str:
 LANG: str = detect_language()
 
 
+def get_lang() -> str:
+    return LANG
+
+
 def set_lang(lang: str) -> None:
     global LANG
     if lang in TRANSLATIONS:

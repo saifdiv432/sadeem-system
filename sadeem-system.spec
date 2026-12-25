@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:2.1.6}
+Version:        %{?pkg_version}%{!?pkg_version:2.1.7}
 Release:        1
 Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
@@ -10,13 +10,16 @@ BuildArch:      noarch
 Requires:       python3
 Requires:       python3-gobject
 Requires:       python3-cairo
+Requires:       glib2
 Requires:       gtk4
 Requires:       libadwaita
+Requires:       NetworkManager
 Requires:       polkit
 Requires:       systemd
 Requires:       pciutils
 Requires:       hicolor-icon-theme
 Requires:       fontconfig
+Recommends:     bluez
 Recommends:     rpm-ostree
 Recommends:     ostree
 Recommends:     flatpak

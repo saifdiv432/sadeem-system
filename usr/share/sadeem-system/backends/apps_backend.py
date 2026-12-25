@@ -129,7 +129,8 @@ def list_installed_flatpaks(*, runner: Optional[Callable[..., Any]] = None) -> l
 def parse_flatpak_effective_permissions(metadata_text: str) -> dict[str, bool]:
     """Parse `flatpak info --show-permissions` output into simplified boolean flags."""
     has_network = False
-    has_home = False
+    has_home_explicit = False
+    has_host = False
     has_dri = False
     has_all_dev = False
 
@@ -170,12 +171,14 @@ def parse_flatpak_effective_permissions(metadata_text: str) -> dict[str, bool]:
                     base, suffix = tok.rsplit(":", 1)
                     if suffix in ("ro", "rw", "create"):
                         tok = base
-                if tok in ("home", "host"):
-                    has_home = not is_neg
+                if tok == "home":
+                    has_home_explicit = not is_neg
+                elif tok == "host":
+                    has_host = not is_neg
 
     return {
         "network": has_network,
-        "home": has_home,
+        "home": has_home_explicit or has_host,
         "gpu": has_dri or has_all_dev,
     }
 

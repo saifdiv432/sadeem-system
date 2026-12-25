@@ -127,26 +127,77 @@ def apply_display_config(
     if proxy is None:
         return False, "DisplayConfig service unavailable"
 
-    logical_entries: list[tuple[Any, ...]] = []
-    # Preserve horizontal/vertical placement cleanly
-    cur_x = 0
+    # Preserve existing multi-monitor relative layout (vertical, custom offsets, or mirrored groups)
+    # instead of flattening all monitors into a horizontal row at y=0.
+    prepared: list[dict[str, Any]] = []
     for idx, mon in enumerate(monitors):
         mode_map = {m["id"]: m for m in mon.get("modes", [])}
         chosen_id = str(mon.get("selected_mode_id") or mon.get("current_mode_id") or "")
         mode_info = mode_map.get(chosen_id)
         scale = float(mon.get("selected_scale", mon.get("scale", 1.0)))
         transform = int(mon.get("selected_transform", mon.get("transform", 0)))
-        logical_entries.append((
-            cur_x if idx > 0 or len(monitors) > 1 else int(mon.get("x", 0)),
-            int(mon.get("y", 0)) if len(monitors) == 1 else 0,
-            scale,
-            transform,
-            bool(mon.get("primary", idx == 0)),
-            [(str(mon["connector"]), chosen_id, {})],
-        ))
+        old_w = int(mon.get("logical_width", 0))
+        old_h = int(mon.get("logical_height", 0))
         if mode_info:
-            w = mode_info["height"] if transform in (1, 3) else mode_info["width"]
-            cur_x += max(640, int(round(w / max(0.5, scale))))
+            raw_w = mode_info["height"] if transform in (1, 3) else mode_info["width"]
+            raw_h = mode_info["width"] if transform in (1, 3) else mode_info["height"]
+            new_w = max(320, int(round(raw_w / max(0.5, scale))))
+            new_h = max(240, int(round(raw_h / max(0.5, scale))))
+        else:
+            new_w = old_w or 1920
+            new_h = old_h or 1080
+        prepared.append({
+            "idx": idx,
+            "connector": str(mon["connector"]),
+            "mode_id": chosen_id,
+            "x": int(mon.get("x", 0)),
+            "y": int(mon.get("y", 0)),
+            "w": new_w,
+            "h": new_h,
+            "scale": scale,
+            "transform": transform,
+            "primary": bool(mon.get("primary", idx == 0)),
+        })
+
+    # Detect mirrored monitors (identical existing (x, y)) vs independent positions
+    grouped: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    has_explicit_coords = any(p["x"] != 0 or p["y"] != 0 for p in prepared)
+    if len(prepared) > 1 and not has_explicit_coords:
+        # All monitors report (0, 0): check whether they were intentionally mirrored or unpositioned
+        if any(m.get("mirrored") for m in monitors):
+            grouped[(0, 0)] = prepared
+        else:
+            cur_x = 0
+            for p in prepared:
+                p["x"] = cur_x
+                p["y"] = 0
+                grouped[(cur_x, 0)] = [p]
+                cur_x += p["w"]
+    else:
+        for p in prepared:
+            grouped.setdefault((p["x"], p["y"]), []).append(p)
+
+    # Normalize coordinates so top-left bounding box starts at (0, 0) while preserving relative arrangement
+    entries_raw = list(grouped.values())
+    if entries_raw:
+        min_x = min(g[0]["x"] for g in entries_raw)
+        min_y = min(g[0]["y"] for g in entries_raw)
+        for g in entries_raw:
+            for item in g:
+                item["x"] -= min_x
+                item["y"] -= min_y
+
+    logical_entries: list[tuple[Any, ...]] = []
+    for g in entries_raw:
+        lead = g[0]
+        logical_entries.append((
+            int(lead["x"]),
+            int(lead["y"]),
+            float(lead["scale"]),
+            int(lead["transform"]),
+            any(item["primary"] for item in g),
+            [(item["connector"], item["mode_id"], {}) for item in g],
+        ))
 
     params = GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (int(serial), int(method), logical_entries, {}))
     try:
