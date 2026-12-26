@@ -34,7 +34,7 @@ from backends.locale_backend import (
     set_region_locale,
     set_system_timezone,
 )
-from i18n import get_lang, is_rtl, t
+from i18n import t
 from utils import (
     SignalRegistry,
     bind_string_combo_row,
@@ -442,8 +442,7 @@ class LanguagePage(Gtk.Box):
         sc_grp.set_header_suffix(add_sc_btn)
         root.append(sc_grp)
 
-        use_ar = (get_lang() == "ar")
-        for schema_id, key, lbl_en, lbl_ar in KEYBINDING_SHORTCUTS:
+        for schema_id, key, title_key in KEYBINDING_SHORTCUTS:
             gs = open_gsettings(schema_id)
             accel = "-"
             if gs is not None and gsettings_has_key(gs, key):
@@ -451,7 +450,7 @@ class LanguagePage(Gtk.Box):
                 accel = ", ".join(vals) if vals else "-"
             r = Adw.ActionRow()
             r.set_use_markup(False)
-            r.set_title(lbl_ar if use_ar else lbl_en)
+            r.set_title(t(title_key))
             r.set_subtitle(accel)
             sc_grp.add(r)
 

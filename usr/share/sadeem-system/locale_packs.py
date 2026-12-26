@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Full 10-language localization packs (fr, es, de, tr, ru, pt, it, zh) for Sadeem Settings."""
+"""Full 18-language localization packs aggregator (fr, es, de, tr, ru, pt, it, zh + hi, ur, ms, id, fa, ps, uz, tk) for Sadeem Settings."""
 
 from __future__ import annotations
 
 from typing import Any
+
+from locale_packs_asia import ASIA_LOCALES
+from locale_packs_central import CENTRAL_LOCALES
 
 EXTRA_LOCALES: dict[str, dict[str, Any]] = {
     "fr": {
@@ -869,6 +872,13 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Imprimante par défaut mise à jour",
         "dev_printer_del_ok": "Imprimante supprimée",
         "dev_printer_err": "Échec de la mise à jour de l'imprimante",
+        "dev_sc_switch_input": "Changer de source de saisie",
+        "dev_sc_close_window": "Fermer la fenêtre",
+        "dev_sc_toggle_max": "Agrandir / Restaurer la fenêtre",
+        "dev_sc_show_desktop": "Afficher le bureau",
+        "dev_sc_lock_screen": "Verrouiller l'écran",
+        "dev_sc_open_home": "Ouvrir le dossier personnel",
+        "dev_sc_launch_terminal": "Lancer le terminal",
     },
     "es": {
         "app_title": "Configuración de Sadeem",
@@ -1733,6 +1743,13 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Impresora predeterminada actualizada",
         "dev_printer_del_ok": "Impresora eliminada",
         "dev_printer_err": "No se pudo actualizar la configuración de la impresora",
+        "dev_sc_switch_input": "Cambiar fuente de entrada",
+        "dev_sc_close_window": "Cerrar ventana",
+        "dev_sc_toggle_max": "Maximizar / Restaurar ventana",
+        "dev_sc_show_desktop": "Mostrar el escritorio",
+        "dev_sc_lock_screen": "Bloquear pantalla",
+        "dev_sc_open_home": "Abrir carpeta personal",
+        "dev_sc_launch_terminal": "Abrir terminal",
     },
     "de": {
         "app_title": "Sadeem-Einstellungen",
@@ -2597,6 +2614,13 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Standarddrucker aktualisiert",
         "dev_printer_del_ok": "Drucker entfernt",
         "dev_printer_err": "Druckerkonfiguration konnte nicht aktualisiert werden",
+        "dev_sc_switch_input": "Eingabequelle wechseln",
+        "dev_sc_close_window": "Fenster schließen",
+        "dev_sc_toggle_max": "Fenster maximieren / wiederherstellen",
+        "dev_sc_show_desktop": "Arbeitsfläche anzeigen",
+        "dev_sc_lock_screen": "Bildschirm sperren",
+        "dev_sc_open_home": "Persönlichen Ordner öffnen",
+        "dev_sc_launch_terminal": "Terminal starten",
     },
     "pt": {
         "app_title": "Definições do Sadeem",
@@ -3461,6 +3485,13 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Impressora predefinida atualizada",
         "dev_printer_del_ok": "Impressora removida",
         "dev_printer_err": "Falha ao atualizar a configuração da impressora",
+        "dev_sc_switch_input": "Alternar fonte de entrada",
+        "dev_sc_close_window": "Fechar janela",
+        "dev_sc_toggle_max": "Maximizar / Restaurar janela",
+        "dev_sc_show_desktop": "Mostrar área de trabalho",
+        "dev_sc_lock_screen": "Bloquear tela",
+        "dev_sc_open_home": "Abrir pasta pessoal",
+        "dev_sc_launch_terminal": "Abrir terminal",
     },
     "it": {
         "app_title": "Impostazioni di Sadeem",
@@ -4325,6 +4356,13 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Stampante predefinita aggiornata",
         "dev_printer_del_ok": "Stampante rimossa",
         "dev_printer_err": "Impossibile aggiornare la configurazione stampante",
+        "dev_sc_switch_input": "Cambia sorgente di input",
+        "dev_sc_close_window": "Chiudi finestra",
+        "dev_sc_toggle_max": "Massimizza / Ripristina finestra",
+        "dev_sc_show_desktop": "Mostra scrivania",
+        "dev_sc_lock_screen": "Blocca schermo",
+        "dev_sc_open_home": "Apri cartella Home",
+        "dev_sc_launch_terminal": "Avvia terminale",
     },
     "tr": {
         "app_title": "Sadeem Ayarları",
@@ -5189,6 +5227,13 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Varsayılan yazıcı güncellendi",
         "dev_printer_del_ok": "Yazıcı kaldırıldı",
         "dev_printer_err": "Yazıcı yapılandırması güncellenemedi",
+        "dev_sc_switch_input": "Giriş Kaynağını Değiştir",
+        "dev_sc_close_window": "Pencereyi Kapat",
+        "dev_sc_toggle_max": "Pencereyi Büyüt / Geri Yükle",
+        "dev_sc_show_desktop": "Masaüstünü Göster",
+        "dev_sc_lock_screen": "Ekranı Kilitle",
+        "dev_sc_open_home": "Ev Klasörünü Aç",
+        "dev_sc_launch_terminal": "Uçbirimi Başlat",
     },
     "ru": {
         "app_title": "Настройки Sadeem",
@@ -6053,6 +6098,13 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Принтер по умолчанию обновлён",
         "dev_printer_del_ok": "Принтер удалён",
         "dev_printer_err": "Не удалось обновить конфигурацию принтера",
+        "dev_sc_switch_input": "Переключить раскладку",
+        "dev_sc_close_window": "Закрыть окно",
+        "dev_sc_toggle_max": "Развернуть / Восстановить окно",
+        "dev_sc_show_desktop": "Показать рабочий стол",
+        "dev_sc_lock_screen": "Заблокировать экран",
+        "dev_sc_open_home": "Открыть домашнюю папку",
+        "dev_sc_launch_terminal": "Запустить терминал",
     },
     "zh": {
         "app_title": "Sadeem 设置",
@@ -6917,15 +6969,23 @@ EXTRA_LOCALES: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "默认打印机已更新",
         "dev_printer_del_ok": "打印机已移除",
         "dev_printer_err": "更新打印机配置失败",
+        "dev_sc_switch_input": "切换输入源",
+        "dev_sc_close_window": "关闭窗口",
+        "dev_sc_toggle_max": "最大化 / 还原窗口",
+        "dev_sc_show_desktop": "显示桌面",
+        "dev_sc_lock_screen": "锁定屏幕",
+        "dev_sc_open_home": "打开主文件夹",
+        "dev_sc_launch_terminal": "启动终端",
     },
 }
 
 
 def build_extra_translations(en_base: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Build complete key-parity translation tables for fr, es, de, tr, ru, pt, it, zh."""
+    """Build complete key-parity translation tables for all 16 non-en/ar languages."""
     out: dict[str, dict[str, Any]] = {}
-    for code, overrides in EXTRA_LOCALES.items():
-        merged = dict(en_base)
-        merged.update(overrides)
-        out[code] = merged
+    for pack_group in (EXTRA_LOCALES, ASIA_LOCALES, CENTRAL_LOCALES):
+        for code, overrides in pack_group.items():
+            merged = dict(en_base)
+            merged.update(overrides)
+            out[code] = merged
     return out

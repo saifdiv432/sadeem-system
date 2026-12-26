@@ -25,11 +25,15 @@ SADEEM_CORE_LOCALES: list[tuple[str, str]] = [
     ("ur_PK.UTF-8", "اردو (پاکستان)"),
     ("ms_MY.UTF-8", "Bahasa Melayu (Malaysia)"),
     ("id_ID.UTF-8", "Bahasa Indonesia (Indonesia)"),
+    ("fa_IR.UTF-8", "فارسی / دری (Persian / Dari)"),
+    ("ps_AF.UTF-8", "پښتو (افغانستان)"),
+    ("uz_UZ.UTF-8", "Oʻzbekcha (Oʻzbekiston / Afgʻoniston)"),
+    ("tk_TM.UTF-8", "Türkmençe (Türkmenistan / Owganystan)"),
 ]
 
 
 def list_available_locales(*, runner: Optional[Callable[..., Any]] = None) -> list[tuple[str, str]]:
-    """Return searchable locale tuples `(code, display_label)` combining core 10 + `locale -a`."""
+    """Return searchable locale tuples `(code, display_label)` combining core 18 + `locale -a`."""
     core_map = {code.lower(): (code, label) for code, label in SADEEM_CORE_LOCALES}
     out: list[tuple[str, str]] = list(SADEEM_CORE_LOCALES)
     seen = {code.lower() for code, _lbl in out}

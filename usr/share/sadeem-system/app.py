@@ -16,7 +16,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from backends.theme_backend import PRESET_HEXES
-from i18n import LANG, is_rtl, t
+from i18n import is_rtl, t
 from pages.apps_page import AppsPage
 from pages.appearance_page import AppearancePage
 from pages.bluetooth_page import BluetoothPage

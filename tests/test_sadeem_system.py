@@ -130,6 +130,8 @@ class TestModularArchitectureAndPackaging(unittest.TestCase):
             "usr/share/sadeem-system/app.py",
             "usr/share/sadeem-system/i18n.py",
             "usr/share/sadeem-system/locale_packs.py",
+            "usr/share/sadeem-system/locale_packs_asia.py",
+            "usr/share/sadeem-system/locale_packs_central.py",
             "usr/share/sadeem-system/illustrations.py",
             "usr/share/sadeem-system/utils.py",
             "usr/share/sadeem-system/backends/__init__.py",
@@ -1208,6 +1210,156 @@ class TestGtk4SettingsWindowAndPages(unittest.TestCase):
             btn = _make_btn()
             gc.collect()
             self.assertIsNotNone(getattr(btn, "_sadeem_anim_pic", None))
+
+    def test_18_language_localization_rtl_locales_and_keyboards(self):
+        import re
+        from backends.input_backend import COMMON_INPUT_LAYOUTS, KEYBINDING_SHORTCUTS
+        from backends.locale_backend import SADEEM_CORE_LOCALES
+        from i18n import (
+            SUPPORTED_LANGS,
+            TRANSLATIONS,
+            detect_language,
+            get_lang,
+            is_rtl,
+            set_lang,
+            t,
+        )
+        from locale_packs import EXTRA_LOCALES
+        from locale_packs_asia import ASIA_LOCALES
+        from locale_packs_central import CENTRAL_LOCALES
+
+        all_18 = (
+            "en", "ar", "fr", "es", "de", "tr", "ru", "pt", "it", "zh",
+            "hi", "ur", "ms", "id", "fa", "ps", "uz", "tk",
+        )
+        self.assertEqual(len(all_18), 18)
+        self.assertEqual(set(SUPPORTED_LANGS), set(all_18))
+        self.assertEqual(set(TRANSLATIONS.keys()), set(all_18))
+        self.assertEqual(set(ASIA_LOCALES.keys()), {"hi", "ur", "ms", "id"})
+        self.assertEqual(set(CENTRAL_LOCALES.keys()), {"fa", "ps", "uz", "tk"})
+
+        en_base = TRANSLATIONS["en"]
+        en_keys = set(en_base.keys())
+        ph_re = re.compile(r"\{[a-zA-Z0-9_]+\}")
+
+        # Verify raw pack parity (not just merged fallback) for all 18 languages
+        raw_packs = {
+            "en": TRANSLATIONS["en"],
+            "ar": TRANSLATIONS["ar"],
+            **EXTRA_LOCALES,
+            **ASIA_LOCALES,
+            **CENTRAL_LOCALES,
+        }
+        self.assertEqual(set(raw_packs.keys()), set(all_18))
+        for lang_code in all_18:
+            pack = raw_packs[lang_code]
+            self.assertEqual(set(pack.keys()), en_keys, f"Key parity mismatch in raw pack {lang_code!r}")
+            tr = TRANSLATIONS[lang_code]
+            self.assertEqual(set(tr.keys()), en_keys, f"Key parity mismatch in TRANSLATIONS[{lang_code!r}]")
+            for k, en_val in en_base.items():
+                val = pack[k]
+                if isinstance(en_val, list):
+                    self.assertIsInstance(val, list, f"{lang_code}.{k} must be list")
+                    self.assertEqual(len(val), len(en_val), f"{lang_code}.{k} length mismatch")
+                    for idx, item in enumerate(val):
+                        self.assertTrue(isinstance(item, str) and item.strip(), f"Empty {lang_code}.{k}[{idx}]")
+                        self.assertNotIn("zorin", item.lower())
+                else:
+                    self.assertIsInstance(val, str, f"{lang_code}.{k} must be str")
+                    self.assertTrue(val.strip(), f"Empty {lang_code}.{k}")
+                    self.assertNotIn("zorin", val.lower())
+                    self.assertEqual(
+                        set(ph_re.findall(val)),
+                        set(ph_re.findall(en_val)),
+                        f"Placeholder mismatch in {lang_code}.{k}: {val!r} vs {en_val!r}",
+                    )
+            for _schema, _key, title_key in KEYBINDING_SHORTCUTS:
+                self.assertIn(title_key, pack)
+
+        # Locale detection, Dari/prs -> fa mapping, unknown -> en fallback, and RTL detection
+        prev_lang = get_lang()
+        try:
+            rtl_4 = {"ar", "ur", "fa", "ps"}
+            for code in all_18:
+                set_lang(code)
+                self.assertEqual(get_lang(), code)
+                self.assertEqual(is_rtl(), code in rtl_4, f"RTL mismatch for {code}")
+                self.assertTrue(bool(t("app_title").strip()))
+
+            self.assertTrue(is_rtl("he"))
+            self.assertTrue(is_rtl("prs"))
+            self.assertTrue(is_rtl("fa_AF"))
+            self.assertFalse(is_rtl("uz"))
+            self.assertFalse(is_rtl("tk"))
+
+            set_lang("prs")
+            self.assertEqual(get_lang(), "fa")
+            self.assertTrue(is_rtl())
+
+            set_lang("fa_AF.UTF-8")
+            self.assertEqual(get_lang(), "fa")
+            self.assertTrue(is_rtl())
+
+            for env_val, expected in (
+                ("prs_AF.UTF-8", "fa"),
+                ("prs", "fa"),
+                ("fa_AF.UTF-8", "fa"),
+                ("fa_AF", "fa"),
+                ("ps_AF.UTF-8", "ps"),
+                ("uz_UZ.UTF-8", "uz"),
+                ("tk_TM.UTF-8", "tk"),
+                ("hi_IN.UTF-8", "hi"),
+                ("ur_PK.UTF-8", "ur"),
+                ("ms_MY.UTF-8", "ms"),
+                ("id_ID.UTF-8", "id"),
+                ("zz_ZZ.UTF-8", "en"),
+            ):
+                with mock.patch.dict(os.environ, {"LC_ALL": env_val, "LC_MESSAGES": "", "LANGUAGE": "", "LANG": ""}, clear=False), \
+                     mock.patch("i18n.GLib.get_language_names", return_value=[]):
+                    self.assertEqual(detect_language(), expected, f"detect_language failed for {env_val}")
+        finally:
+            set_lang(prev_lang)
+
+        # SADEEM_CORE_LOCALES: all 18 official Sadeem locales
+        self.assertEqual(len(SADEEM_CORE_LOCALES), 18)
+        core_codes = [c for c, _lbl in SADEEM_CORE_LOCALES]
+        self.assertEqual(
+            core_codes,
+            [
+                "ar_EG.UTF-8",
+                "en_US.UTF-8",
+                "fr_FR.UTF-8",
+                "es_ES.UTF-8",
+                "de_DE.UTF-8",
+                "tr_TR.UTF-8",
+                "ru_RU.UTF-8",
+                "pt_BR.UTF-8",
+                "it_IT.UTF-8",
+                "zh_CN.UTF-8",
+                "hi_IN.UTF-8",
+                "ur_PK.UTF-8",
+                "ms_MY.UTF-8",
+                "id_ID.UTF-8",
+                "fa_IR.UTF-8",
+                "ps_AF.UTF-8",
+                "uz_UZ.UTF-8",
+                "tk_TM.UTF-8",
+            ],
+        )
+
+        # Curated keyboard layouts include all required regional layouts
+        layout_codes = {code for code, _lbl in COMMON_INPUT_LAYOUTS}
+        for req_layout in ("af", "af+ps", "af+uz", "ir", "uz", "tm", "pk", "in", "my", "id"):
+            self.assertIn(req_layout, layout_codes, f"Missing curated keyboard layout: {req_layout}")
+
+        # .desktop file has Name[xx], GenericName[xx], Comment[xx] for all 17 non-en locales
+        desktop_path = os.path.join(REPO_ROOT, "usr/share/applications/org.sadeem.System.desktop")
+        with open(desktop_path, "r", encoding="utf-8") as fp:
+            desk = fp.read()
+        for loc in ("ar", "fr", "es", "de", "tr", "ru", "pt", "it", "zh_CN", "hi", "ur", "ms", "id", "fa", "ps", "uz", "tk"):
+            self.assertIn(f"Name[{loc}]=", desk)
+            self.assertIn(f"GenericName[{loc}]=", desk)
+            self.assertIn(f"Comment[{loc}]=", desk)
 
 
 if __name__ == "__main__":

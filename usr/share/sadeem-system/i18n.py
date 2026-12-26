@@ -1,14 +1,37 @@
 # -*- coding: utf-8 -*-
-"""Bilingual (100% Arabic + English) translations and locale detection for Sadeem Settings."""
+"""18-language translations, RTL support, and locale detection for Sadeem Settings."""
 
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Optional
 
 from gi.repository import GLib
 
 from locale_packs import build_extra_translations
+
+SUPPORTED_LANGS: tuple[str, ...] = (
+    "en",
+    "ar",
+    "fr",
+    "es",
+    "de",
+    "tr",
+    "ru",
+    "pt",
+    "it",
+    "zh",
+    "hi",
+    "ur",
+    "ms",
+    "id",
+    "fa",
+    "ps",
+    "uz",
+    "tk",
+)
+
+RTL_LANGS: frozenset[str] = frozenset({"ar", "ur", "fa", "ps", "he", "prs"})
 
 TRANSLATIONS: dict[str, dict[str, Any]] = {
     "en": {
@@ -893,6 +916,13 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "Default printer updated",
         "dev_printer_del_ok": "Printer removed",
         "dev_printer_err": "Failed to update printer configuration",
+        "dev_sc_switch_input": "Switch Input Source",
+        "dev_sc_close_window": "Close Window",
+        "dev_sc_toggle_max": "Maximize / Restore Window",
+        "dev_sc_show_desktop": "Show Desktop",
+        "dev_sc_lock_screen": "Lock Screen",
+        "dev_sc_open_home": "Open Home Folder",
+        "dev_sc_launch_terminal": "Launch Terminal",
     },
     "ar": {
         "app_title": "إعدادات سديم",
@@ -1776,10 +1806,32 @@ TRANSLATIONS: dict[str, dict[str, Any]] = {
         "dev_printer_def_ok": "تم تعيين الطابعة الافتراضية",
         "dev_printer_del_ok": "تمت إزالة الطابعة",
         "dev_printer_err": "تعذر تنفيذ العملية على الطابعة",
+        "dev_sc_switch_input": "تبديل لغة الإدخال",
+        "dev_sc_close_window": "إغلاق النافذة",
+        "dev_sc_toggle_max": "تكبير واستعادة النافذة",
+        "dev_sc_show_desktop": "إظهار سطح المكتب",
+        "dev_sc_lock_screen": "قفل الشاشة",
+        "dev_sc_open_home": "فتح المجلد الشخصي",
+        "dev_sc_launch_terminal": "تشغيل الطرفية",
     },
 }
 
 TRANSLATIONS.update(build_extra_translations(TRANSLATIONS["en"]))
+
+
+def _normalize_lang_code(raw: str) -> Optional[str]:
+    """Normalize a locale string (e.g. 'fa_AF.UTF-8', 'prs', 'zh_CN') to a supported language code."""
+    clean = (raw or "").strip().split(".")[0].split("@")[0].replace("-", "_").lower()
+    if not clean:
+        return None
+    if clean == "fa_af" or clean == "prs" or clean.startswith("prs_"):
+        return "fa"
+    base = clean.split("_")[0]
+    if base == "prs":
+        return "fa"
+    if base in TRANSLATIONS:
+        return base
+    return None
 
 
 def detect_language() -> str:
@@ -1787,13 +1839,14 @@ def detect_language() -> str:
     for var in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
         val = os.environ.get(var, "")
         if val:
-            code = val.split(":")[0].split(".")[0].split("_")[0].split("@")[0].lower()
-            if code in TRANSLATIONS:
-                return code
+            for part in val.split(":"):
+                code = _normalize_lang_code(part)
+                if code is not None:
+                    return code
     try:
         for cand in GLib.get_language_names():
-            code = str(cand).split(".")[0].split("_")[0].split("@")[0].lower()
-            if code in TRANSLATIONS:
+            code = _normalize_lang_code(str(cand))
+            if code is not None:
                 return code
     except Exception:
         pass
@@ -1809,12 +1862,16 @@ def get_lang() -> str:
 
 def set_lang(lang: str) -> None:
     global LANG
-    if lang in TRANSLATIONS:
-        LANG = lang
+    norm = _normalize_lang_code(lang)
+    if norm is not None:
+        LANG = norm
 
 
-def is_rtl() -> bool:
-    return LANG in ("ar", "he", "fa", "ur")
+def is_rtl(lang: Optional[str] = None) -> bool:
+    target = LANG if lang is None else (lang or "").strip().split(".")[0].split("@")[0].replace("-", "_").lower()
+    if target in RTL_LANGS:
+        return True
+    return target.split("_")[0] in RTL_LANGS
 
 
 def t(key: str, **kwargs: Any) -> Any:

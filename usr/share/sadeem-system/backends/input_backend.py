@@ -21,16 +21,26 @@ COMMON_INPUT_LAYOUTS: list[tuple[str, str]] = [
     ("pt", "Português (Portuguese)"),
     ("it", "Italiano (Italian)"),
     ("gb", "English (UK)"),
+    ("in", "हिन्दी (Hindi)"),
+    ("pk", "اردو (Urdu)"),
+    ("my", "Bahasa Melayu (Malay)"),
+    ("id", "Bahasa Indonesia (Indonesian)"),
+    ("ir", "فارسی (Persian)"),
+    ("af", "دری (Afghan Dari)"),
+    ("af+ps", "پښتو (Afghan Pashto)"),
+    ("af+uz", "Oʻzbekcha (Afghan Uzbek)"),
+    ("uz", "Oʻzbekcha (Uzbek)"),
+    ("tm", "Türkmençe (Turkmen)"),
 ]
 
-KEYBINDING_SHORTCUTS: list[tuple[str, str, str, str]] = [
-    ("org.gnome.desktop.wm.keybindings", "switch-input-source", "Switch Input Source", "تبديل لغة الإدخال"),
-    ("org.gnome.desktop.wm.keybindings", "close", "Close Window", "إغلاق النافذة"),
-    ("org.gnome.desktop.wm.keybindings", "toggle-maximized", "Maximize / Restore Window", "تكبير واستعادة النافذة"),
-    ("org.gnome.desktop.wm.keybindings", "show-desktop", "Show Desktop", "إظهار سطح المكتب"),
-    ("org.gnome.settings-daemon.plugins.media-keys", "screensaver", "Lock Screen", "قفل الشاشة"),
-    ("org.gnome.settings-daemon.plugins.media-keys", "home", "Open Home Folder", "فتح المجلد الشخصي"),
-    ("org.gnome.settings-daemon.plugins.media-keys", "terminal", "Launch Terminal", "تشغيل الطرفية"),
+KEYBINDING_SHORTCUTS: list[tuple[str, str, str]] = [
+    ("org.gnome.desktop.wm.keybindings", "switch-input-source", "dev_sc_switch_input"),
+    ("org.gnome.desktop.wm.keybindings", "close", "dev_sc_close_window"),
+    ("org.gnome.desktop.wm.keybindings", "toggle-maximized", "dev_sc_toggle_max"),
+    ("org.gnome.desktop.wm.keybindings", "show-desktop", "dev_sc_show_desktop"),
+    ("org.gnome.settings-daemon.plugins.media-keys", "screensaver", "dev_sc_lock_screen"),
+    ("org.gnome.settings-daemon.plugins.media-keys", "home", "dev_sc_open_home"),
+    ("org.gnome.settings-daemon.plugins.media-keys", "terminal", "dev_sc_launch_terminal"),
 ]
 
 
