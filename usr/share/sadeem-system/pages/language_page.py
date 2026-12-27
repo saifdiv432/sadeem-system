@@ -29,6 +29,7 @@ from backends.locale_backend import (
     get_timedate_status,
     list_available_locales,
     list_timezones,
+    request_session_logout,
     set_current_user_language,
     set_ntp_enabled,
     set_region_locale,
@@ -262,7 +263,7 @@ class LanguagePage(Gtk.Box):
                             def _done_lang() -> bool:
                                 if ok:
                                     self._lang_row.set_subtitle(l)
-                                    self._notify(t("lang_relogin_toast"))
+                                    self._show_relogin_prompt()
                                 else:
                                     self._notify(err or t("lang_save_err"))
                                 return False
@@ -277,7 +278,7 @@ class LanguagePage(Gtk.Box):
                             def _done_reg() -> bool:
                                 if ok:
                                     self._reg_row.set_subtitle(l)
-                                    self._notify(t("lang_relogin_toast"))
+                                    self._show_relogin_prompt()
                                 else:
                                     self._notify(t("lang_save_err"))
                                 return False
@@ -316,6 +317,36 @@ class LanguagePage(Gtk.Box):
             legacy.set_extra_child(box)
             legacy.add_response("close", t("btn_ok"))
             legacy.present()
+
+    def _show_relogin_prompt(self) -> None:
+        """Present a clear Libadwaita dialog prompting to log out now or stay in current session."""
+        heading = t("lang_relogin_dialog_title")
+        body = t("lang_relogin_dialog_body")
+        cancel_lbl = t("lang_relogin_later_btn")
+        logout_lbl = t("lang_relogin_logout_btn")
+
+        def _on_resp(_d: Any, resp: str) -> None:
+            if resp == "logout":
+                submit_bg(request_session_logout)
+
+        if hasattr(Adw, "AlertDialog"):
+            adlg = Adw.AlertDialog.new(heading, body)
+            adlg.add_response("cancel", cancel_lbl)
+            adlg.add_response("logout", logout_lbl)
+            adlg.set_response_appearance("logout", Adw.ResponseAppearance.SUGGESTED)
+            adlg.set_default_response("logout")
+            adlg.set_close_response("cancel")
+            adlg.connect("response", _on_resp)
+            adlg.present(self._parent_window)
+        else:
+            mdlg = Adw.MessageDialog(transient_for=self._parent_window, modal=True, heading=heading, body=body)
+            mdlg.add_response("cancel", cancel_lbl)
+            mdlg.add_response("logout", logout_lbl)
+            mdlg.set_response_appearance("logout", Adw.ResponseAppearance.SUGGESTED)
+            mdlg.set_default_response("logout")
+            mdlg.set_close_response("cancel")
+            mdlg.connect("response", _on_resp)
+            mdlg.present()
 
     def _open_timezone_picker(self) -> None:
         dlg = Adw.Dialog() if hasattr(Adw, "Dialog") else None

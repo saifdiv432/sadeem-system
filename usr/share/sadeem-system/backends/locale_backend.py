@@ -164,3 +164,26 @@ def set_region_locale(region_code: str) -> bool:
         return False
     gs.set_string("region", (region_code or "").strip())
     return True
+
+
+def request_session_logout(*, runner: Optional[Callable[..., Any]] = None) -> bool:
+    """Trigger immediate clean GNOME session logout (without a redundant second prompt)."""
+    if runner is None:
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            sm = Gio.DBusProxy.new_sync(
+                bus,
+                Gio.DBusProxyFlags.NONE,
+                None,
+                "org.gnome.SessionManager",
+                "/org/gnome/SessionManager",
+                "org.gnome.SessionManager",
+                None,
+            )
+            # mode=1: No confirmation dialog (user already confirmed in our AlertDialog)
+            sm.call_sync("Logout", GLib.Variant("(u)", (1,)), Gio.DBusCallFlags.NONE, 3000, None)
+            return True
+        except Exception:
+            pass
+    res = run_command(["gnome-session-quit", "--logout", "--no-prompt"], timeout=5, runner=runner, env_c=True)
+    return res.returncode == 0

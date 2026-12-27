@@ -1,5 +1,5 @@
 Name:           sadeem-system
-Version:        %{?pkg_version}%{!?pkg_version:2.1.8}
+Version:        %{?pkg_version}%{!?pkg_version:2.1.9}
 Release:        1
 Summary:        Sadeem Settings — Unified Control Center for Sadeem OS (GTK4 + Libadwaita)
 License:        GPL-3.0-or-later
@@ -65,6 +65,9 @@ gtk-update-icon-cache -f -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 %{_datadir}/sadeem-system/
 
 %changelog
+* Sun Dec 27 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.1.9-1
+- Show a clear Libadwaita Log Out Required dialog (Log Out Now / Cancel) in all 18 languages immediately after changing system language or region format
+
 * Thu Dec 24 2026 Sadeem OS <saifdiv432@users.noreply.github.com> - 2.1.6-1
 - Fix hover-animated SVG illustrations stopping after PyGObject GC by holding strong picture reference until widget destroy
 - Add --subtab CLI option for direct navigation to segmented subpages (e.g., --tab=bar --subtab=behavior, --tab=menu --subtab=content)
