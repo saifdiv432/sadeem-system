@@ -127,6 +127,96 @@ def set_user_account_type(user_path: str, is_admin: bool, *, bus: Optional[Any] 
         return False, str(exc)
 
 
+def change_current_user_password_pam(
+    current_password: str,
+    new_password: str,
+    *,
+    runner: Optional[Callable[..., Any]] = None,
+) -> tuple[bool, str]:
+    """
+    Change the currently logged-in user's password via PAM (`passwd`) over a PTY.
+    Unlike `pkexec chpasswd`, PAM invokes pam_gnome_keyring so the login keyring stays synced.
+    """
+    if not current_password or not new_password:
+        return False, "Empty password"
+    for pw in (current_password, new_password):
+        if any(ch in pw for ch in ("\n", "\r", "\0")):
+            return False, "Password cannot contain newline or null characters"
+
+    if runner is not None:
+        res = runner(
+            ["passwd"],
+            input=f"{current_password}\n{new_password}\n{new_password}\n",
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        return res.returncode == 0, (res.stderr or res.stdout or "").strip()
+
+    import pty
+    import select
+    import time
+
+    master_fd, slave_fd = pty.openpty()
+    output_chunks: list[bytes] = []
+    try:
+        proc = subprocess.Popen(
+            ["passwd"],
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            env={**os.environ, "LC_ALL": "C"},
+            close_fds=True,
+        )
+        os.close(slave_fd)
+        slave_fd = -1
+
+        responses = [
+            (current_password + "\n").encode("utf-8"),
+            (new_password + "\n").encode("utf-8"),
+            (new_password + "\n").encode("utf-8"),
+        ]
+        sent = 0
+        deadline = time.monotonic() + 25.0
+        buf = b""
+        while time.monotonic() < deadline:
+            rlist, _, _ = select.select([master_fd], [], [], 0.25)
+            if rlist:
+                try:
+                    chunk = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                output_chunks.append(chunk)
+                buf += chunk
+                low = buf.lower()
+                if sent < len(responses) and (b":" in buf and (b"password" in low or b"current" in low or b"retype" in low or b"new" in low)):
+                    os.write(master_fd, responses[sent])
+                    sent += 1
+                    buf = b""
+            if proc.poll() is not None:
+                break
+        try:
+            rc = proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return False, "passwd timed out"
+        out_txt = b"".join(output_chunks).decode("utf-8", errors="ignore").strip()
+        return rc == 0, out_txt
+    finally:
+        if slave_fd >= 0:
+            try:
+                os.close(slave_fd)
+            except OSError:
+                pass
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+
+
 def set_user_password_stdin(
     username: str,
     password: str,

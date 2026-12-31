@@ -37,6 +37,7 @@ from backends.users_backend import (
     set_user_account_type,
     set_user_automatic_login,
     set_user_icon_file,
+    change_current_user_password_pam,
     set_user_password_stdin,
     set_user_real_name,
 )
@@ -412,7 +413,11 @@ class SystemPage(Gtk.ScrolledWindow):
         u = self._selected_user()
         if not u:
             return
+        is_self = (u.get("username") == os.environ.get("USER")) or (int(u.get("uid", -1)) == os.getuid())
         grp = Adw.PreferencesGroup()
+        pw_cur = Adw.PasswordEntryRow(title=t("usr_pw_current")) if is_self else None
+        if pw_cur is not None:
+            grp.add(pw_cur)
         pw1 = Adw.PasswordEntryRow(title=t("usr_pw_new"))
         pw2 = Adw.PasswordEntryRow(title=t("usr_pw_confirm"))
         grp.add(pw1)
@@ -425,13 +430,26 @@ class SystemPage(Gtk.ScrolledWindow):
             if not p1 or p1 != p2:
                 self._notify(t("usr_pw_mismatch"))
                 return
-            submit_bg(
-                lambda: (
-                    lambda res: GLib.idle_add(
-                        lambda: (self._notify(t("usr_updated_toast") if res[0] else (res[1] or t("usr_pw_err"))), False)[1]
-                    )
-                )(set_user_password_stdin(u["username"], p1))
-            )
+            if is_self and pw_cur is not None:
+                cur_p = pw_cur.get_text()
+                if not cur_p:
+                    self._notify(t("usr_pw_mismatch"))
+                    return
+                submit_bg(
+                    lambda: (
+                        lambda res: GLib.idle_add(
+                            lambda: (self._notify(t("usr_updated_toast") if res[0] else (res[1] or t("usr_pw_err"))), False)[1]
+                        )
+                    )(change_current_user_password_pam(cur_p, p1))
+                )
+            else:
+                submit_bg(
+                    lambda: (
+                        lambda res: GLib.idle_add(
+                            lambda: (self._notify(t("usr_updated_toast") if res[0] else (res[1] or t("usr_pw_err"))), False)[1]
+                        )
+                    )(set_user_password_stdin(u["username"], p1))
+                )
 
         if hasattr(Adw, "AlertDialog"):
             dlg = Adw.AlertDialog.new(t("usr_password_title"), f"@{u['username']}")

@@ -331,11 +331,8 @@ class NetworkPage(Gtk.ScrolledWindow):
 
     def _populate_saved(self, conns: list[dict[str, Any]]) -> None:
         self._clear_group(self._saved_grp, self._saved_rows)
+        self._saved_grp.set_visible(bool(conns))
         if not conns:
-            r = _safe_row(t("net_empty_saved"))
-            r.set_sensitive(False)
-            self._saved_grp.add(r)
-            self._saved_rows.append(r)
             return
         for c in conns:
             row = _safe_row(c["name"], t("net_connected_badge") if c["active"] else "")
@@ -371,11 +368,8 @@ class NetworkPage(Gtk.ScrolledWindow):
 
     def _populate_eth(self, eths: list[dict[str, str]]) -> None:
         self._clear_group(self._eth_grp, self._eth_rows)
+        self._eth_grp.set_visible(bool(eths))
         if not eths:
-            r = _safe_row(t("net_eth_disconnected"))
-            r.add_prefix(Gtk.Image.new_from_icon_name(safe_icon(["network-wired-disconnected-symbolic", "network-wired-symbolic"])))
-            self._eth_grp.add(r)
-            self._eth_rows.append(r)
             return
         for e in eths:
             connected = e["state"] == "connected"

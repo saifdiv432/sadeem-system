@@ -308,6 +308,8 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         initial_subtab: Optional[str] = None,
     ) -> None:
         super().__init__(application=app, title=t("app_title"))
+        self._ui_direction = Gtk.Widget.get_default_direction()
+        self.set_direction(Gtk.TextDirection.LTR)
         self.set_default_size(1160, 760)
         self.set_size_request(360, 480)
 
@@ -324,6 +326,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         self._built_pages: dict[str, Gtk.Widget] = {}
 
         self._toast_overlay = Adw.ToastOverlay()
+        self._toast_overlay.set_direction(self._ui_direction)
         self.set_content(self._toast_overlay)
 
         self._split = Adw.NavigationSplitView()
@@ -621,6 +624,41 @@ class SadeemSettingsApp(Adw.Application):
             flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
         )
         self.window: Optional[SadeemSettingsWindow] = None
+
+    def do_startup(self) -> None:
+        Adw.Application.do_startup(self)
+        sc_act = Gio.SimpleAction.new("shortcuts", None)
+        sc_act.connect("activate", self._on_shortcuts)
+        self.add_action(sc_act)
+        self.set_accels_for_action("app.shortcuts", ["F1", "<Primary>question"])
+
+        about_act = Gio.SimpleAction.new("about", None)
+        about_act.connect("activate", self._on_about)
+        self.add_action(about_act)
+
+    def _on_about(self, *_args: Any) -> None:
+        dlg = Adw.AboutDialog(
+            application_name=t("app_title"),
+            application_icon=APP_ID,
+            version="2.1.11",
+            developer_name="Sadeem OS",
+            website="https://github.com/saifdiv432/sadeem-system",
+        )
+        dlg.present(self.get_active_window())
+
+    def _on_shortcuts(self, *_args: Any) -> None:
+        win = Gtk.ShortcutsWindow(transient_for=self.get_active_window(), modal=True)
+        sec = Gtk.ShortcutsSection(visible=True)
+        grp = Gtk.ShortcutsGroup(title=t("app_title"), visible=True)
+        for accel, lbl in [
+            ("F1", t("app_title")),
+            ("<Primary>q", "Quit"),
+            ("<Primary>w", "Close"),
+        ]:
+            grp.append(Gtk.ShortcutsShortcut(accelerator=accel, title=lbl, visible=True))
+        sec.append(grp)
+        win.add_section(sec)
+        win.present()
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
         args = command_line.get_arguments()

@@ -153,7 +153,7 @@ class LanguagePage(Gtk.Box):
         iface_gs = open_gsettings("org.gnome.desktop.interface")
         fmt_row = Adw.ComboRow(
             title=t("sys_clock_24h_title"),
-            model=Gtk.StringList.new(["24h", "12h"]),
+            model=Gtk.StringList.new([t("clock_24h"), t("clock_12h")]),
         )
         if iface_gs is not None and gsettings_has_key(iface_gs, "clock-format"):
             bind_string_combo_row(iface_gs, "clock-format", fmt_row, ("24h", "12h"), signals=self._signals)
@@ -187,7 +187,8 @@ class LanguagePage(Gtk.Box):
                     label_map = dict(SADEEM_CORE_LOCALES)
                     self._lang_row.set_subtitle(label_map.get(lang, lang))
                     self._reg_row.set_subtitle(label_map.get(reg, reg))
-                    self._tz_row.set_subtitle(td["timezone"])
+                    tz_val = td["timezone"]
+                    self._tz_row.set_subtitle(t("tz_utc") if tz_val == "UTC" else tz_val)
                     self._ntp_sw.set_active(bool(td["ntp"]))
                     self._ntp_sw.set_sensitive(bool(td["can_ntp"]))
                 finally:
