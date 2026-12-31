@@ -12,7 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from i18n import t
+from i18n import is_rtl, t
 from illustrations import build_illustration_widget, build_visual_option_button
 from utils import (
     SADEEM_BAR_RESET_KEYS,
@@ -869,7 +869,9 @@ def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:
                 parsed = parse_button_layout(wm_gs.get_string("button-layout"))
                 min_row.set_active(parsed["minimize"])
                 max_row.set_active(parsed["maximize"])
-                side_row.set_selected(1 if parsed["side"] == "left" else 0)
+                # In RTL locales GTK mirrors `:minimize,maximize,close` to the physical LEFT edge
+                visual_left = (parsed["side"] == "right") if is_rtl() else (parsed["side"] == "left")
+                side_row.set_selected(1 if visual_left else 0)
             finally:
                 guard["busy"] = False
 
@@ -878,7 +880,8 @@ def build_windows_page(*, signals: SignalRegistry) -> Adw.PreferencesPage:
                 return
             guard["busy"] = True
             try:
-                side = "left" if int(side_row.get_selected()) == 1 else "right"
+                visual_left = int(side_row.get_selected()) == 1
+                side = ("right" if visual_left else "left") if is_rtl() else ("left" if visual_left else "right")
                 new_val = format_button_layout(min_row.get_active(), max_row.get_active(), side)
                 if wm_gs.get_string("button-layout") != new_val:
                     wm_gs.set_string("button-layout", new_val)

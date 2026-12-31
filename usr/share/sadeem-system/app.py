@@ -309,7 +309,7 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
     ) -> None:
         super().__init__(application=app, title=t("app_title"))
         self.set_default_size(1160, 760)
-        self.set_size_request(760, 520)
+        self.set_size_request(360, 480)
 
         self._signals = SignalRegistry()
         self._bar_widgets: dict[str, Any] = {}
@@ -327,9 +327,24 @@ class SadeemSettingsWindow(Adw.ApplicationWindow):
         self.set_content(self._toast_overlay)
 
         self._split = Adw.NavigationSplitView()
-        self._split.set_min_sidebar_width(250)
-        self._split.set_max_sidebar_width(310)
+        self._split.set_min_sidebar_width(240)
+        self._split.set_max_sidebar_width(300)
         self._toast_overlay.set_child(self._split)
+        if hasattr(Adw, "Breakpoint"):
+            bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 720sp"))
+            bp.add_setter(self._split, "collapsed", True)
+            self.add_breakpoint(bp)
+
+        sc = Gtk.ShortcutController()
+        sc.set_scope(Gtk.ShortcutScope.MANAGED)
+        for accel in ("<Control>q", "<Control>w"):
+            sc.add_shortcut(
+                Gtk.Shortcut.new(
+                    Gtk.ShortcutTrigger.parse_string(accel),
+                    Gtk.CallbackAction.new(lambda *_a: (self.close(), True)[1]),
+                )
+            )
+        self.add_controller(sc)
 
         self._build_sidebar()
         self._build_content()

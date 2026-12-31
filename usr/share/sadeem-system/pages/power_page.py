@@ -211,6 +211,7 @@ class PowerPage(Gtk.ScrolledWindow):
         self._syncing = True
         try:
             if bat is None:
+                self._bat_grp.set_visible(False)
                 self._charge_row.set_subtitle(t("pwr_bat_none"))
                 self._charge_bar.set_visible(False)
                 self._charge_pct_lbl.set_visible(False)
@@ -218,6 +219,7 @@ class PowerPage(Gtk.ScrolledWindow):
                 self._cycles_row.set_visible(False)
                 self._limit_row.set_visible(False)
             else:
+                self._bat_grp.set_visible(True)
                 cap = int(bat["capacity"])
                 raw_st = str(bat.get("status") or "").strip().lower()
                 st_map = {
