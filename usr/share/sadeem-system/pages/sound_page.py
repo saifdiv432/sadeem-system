@@ -83,6 +83,7 @@ class SoundPage(Gtk.ScrolledWindow):
 
         test_row = Adw.ActionRow(title=t("snd_test_title"), subtitle=t("snd_test_desc"))
         test_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        test_box.set_direction(Gtk.TextDirection.LTR)
         test_box.set_valign(Gtk.Align.CENTER)
         b_tl = Gtk.Button(label=t("snd_test_left"))
         b_tl.add_css_class("pill")
@@ -117,6 +118,7 @@ class SoundPage(Gtk.ScrolledWindow):
 
         self._bal_adj = Gtk.Adjustment(value=0.0, lower=-1.0, upper=1.0, step_increment=0.1, page_increment=0.25)
         self._bal_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=self._bal_adj, draw_value=False)
+        self._bal_scale.set_direction(Gtk.TextDirection.LTR)
         self._bal_scale.set_size_request(190, -1)
         self._bal_scale.set_valign(Gtk.Align.CENTER)
         self._bal_scale.add_mark(0.0, Gtk.PositionType.BOTTOM, None)
@@ -124,6 +126,7 @@ class SoundPage(Gtk.ScrolledWindow):
         bal_row = Adw.ActionRow(title=t("snd_out_balance"))
         bal_row.set_activatable(False)
         bal_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        bal_box.set_direction(Gtk.TextDirection.LTR)
         bal_box.append(Gtk.Label(label=t("snd_balance_left")))
         bal_box.append(self._bal_scale)
         bal_box.append(Gtk.Label(label=t("snd_balance_right")))
